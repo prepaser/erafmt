@@ -90,7 +90,7 @@ var ruleCatalog = []Rule{
 	{FileBoundaryBlankLines, "file-boundary-blank-lines", "Remove ordinary blank lines at file boundaries."},
 	{DeclarationBodySeparation, "declaration-body-separation", "Separate trusted local declarations from the function body with one blank line."},
 	{FinalNewline, "final-newline", "Terminate nonempty files with a newline."},
-	{LineEndingNormalization, "line-ending-normalization", "Normalize physical line endings to LF or the selected style."},
+	{LineEndingNormalization, "line-ending-normalization", "Normalize physical line endings when an EOL style is selected."},
 }
 
 func Rules() []Rule { return slices.Clone(ruleCatalog) }

@@ -302,18 +302,6 @@ func declarationInitializerSuspicious(p *formatter, line int, stringType bool, m
 	return p.declarationInitializerSuspicious(line, stringType, modifiers, fieldsStart, fieldsEnd, initStart, initEnd)
 }
 
-func declarationInitializerDimensionsKnown(p *formatter, spans []erabasic.SyntaxSpan) bool {
-	return p.semanticContext().DeclarationInitializerDimensionsKnown(spans)
-}
-
-func declarationInitializerSize(p *formatter, spans []erabasic.SyntaxSpan) (bool, int64) {
-	return p.semanticContext().DeclarationInitializerSize(spans)
-}
-
-func (p *formatter) declarationInitializerFields(start, end int) []erabasic.SyntaxSpan {
-	return p.semanticContext().DeclarationInitializerFields(start, end)
-}
-
 func declarationMacroNameSpan(p *formatter, span erabasic.SyntaxSpan) bool {
 	return p.semanticContext().DeclarationMacroNameSpan(span)
 }
@@ -422,22 +410,6 @@ func (p *formatter) syntaxDeclarationDimensions(i, modifiersStart, start, end in
 
 func (p *formatter) privateDeclarationNameMacroPossible(spans []erabasic.SyntaxSpan) bool {
 	return p.semanticContext().PrivateDeclarationNameMacroPossible(spans)
-}
-
-func declarationOmittedDimensionProvenOrdinary(p *formatter, spans []erabasic.SyntaxSpan, modifiersStart, start int) bool {
-	return p.semanticContext().DeclarationOmittedDimensionProvenOrdinary(spans, modifiersStart, start)
-}
-
-func declarationCharadataDimensionsProven(p *formatter, spans []erabasic.SyntaxSpan) (erabasic.SyntaxSpan, bool) {
-	return p.semanticContext().DeclarationCharadataDimensionsProven(spans)
-}
-
-func declarationValuesProven(p *formatter, start, end, initializerStart, initializerEnd int, stringType bool, modifiers erabasic.DeclarationModifierSet) bool {
-	return p.semanticContext().DeclarationValuesProven(start, end, initializerStart, initializerEnd, stringType, modifiers)
-}
-
-func (p *formatter) literalZero(start, end int) bool {
-	return p.semanticContext().DeclarationLiteralZero(start, end)
 }
 
 func (p *formatter) syntaxDeclarationCommas(i, start, end int) {

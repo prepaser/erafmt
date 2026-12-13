@@ -289,7 +289,7 @@ func headerExpressionIdentifiersKnown(tokens []ExprToken, dialect Dialect) bool 
 		if _, known := BuiltinVariableInfoByName(name, dialect); known {
 			continue
 		}
-		if mask, known := builtinMethodMasks[name]; known && methodDialect(mask, dialect) {
+		if mask, known := builtinMethodMasks[name]; known && registeredDialect(mask, dialect) {
 			continue
 		}
 		if ReservedInstruction(name) {

@@ -18,6 +18,7 @@ With one file, the default mode writes formatted source to stdout. With no path,
 erafmt script.ERB
 erafmt --stdin-kind=erh < vars.ERH
 erafmt --check script.ERB
+erafmt --check --allow-unsupported scripts/
 erafmt --check --path-format=nul scripts/
 erafmt -l --path-format=json scripts/
 erafmt -l scripts/
@@ -31,6 +32,7 @@ erafmt --utf8 -w scripts/
 erafmt --utf8 --select=none -w scripts/
 erafmt --input-encoding=cp932 --utf8 --select=none -w legacy/
 erafmt --input-encoding=cp932-fallback --utf8 -w scripts/
+erafmt --input-encoding=cp949 --utf8 -w cp949-files/
 erafmt --dialect=emee script.ERB
 erafmt --allow-fullwidth-space script.ERB
 erafmt --continuation-separator=' ' script.ERB
@@ -47,17 +49,19 @@ erafmt --rules
 | `-w` | Rewrite changed files. |
 | `-l -w` | Rewrite files and list successful changes. |
 
-`--check` prints changed paths and exits with 1 when formatting differs and no error or unsupported syntax is reported; exit code 2 takes precedence even when output differs. `-l` lists changed paths. `-w` rewrites changed files and is quiet on stdout; `-l -w` both rewrites and lists successful changes. A directory or multiple paths requires one of these modes. `--check` cannot be combined with `-l` or `-w`, and `-l` and `-w` cannot be used with stdin. `--path-format=text|nul|json` controls path lists from file-based `-l` and `--check`. The default `text` writes one path per line; `nul` writes each original path followed by a NUL byte; `json` writes one JSON string per line. NUL output preserves arbitrary filename bytes; JSON requires UTF-8 paths. JSON path listing validates all discovered paths before processing, so an invalid filename prevents writes for the entire invocation. The option is independent of `--diagnostic-format` and requires a file path listing. Diagnostics go to stderr. Exit code 2 means an I/O, encoding, or structural error, or incomplete formatting caused by unsupported syntax.
+`--check` prints changed paths. Exit code 2 takes precedence over formatting differences. `-l` lists changed paths. `-w` rewrites changed files and is quiet on stdout; `-l -w` both rewrites and lists successful changes. A directory or multiple paths requires one of these modes. `--check` cannot be combined with `-l` or `-w`, and `-l` and `-w` cannot be used with stdin. `--path-format=text|nul|json` controls path lists from file-based `-l` and `--check`. The default `text` writes one path per line; `nul` writes each original path followed by a NUL byte; `json` writes one JSON string per line. NUL output preserves arbitrary filename bytes; JSON requires UTF-8 paths. JSON path listing validates all discovered paths before processing, so an invalid filename prevents writes for the entire invocation. The option is independent of `--diagnostic-format` and requires a file path listing. Diagnostics go to stderr.
+
+By default, unsupported syntax yields exit code 2 even if `-w` saved changes to supported lines. With `--allow-unsupported`, partial formatting succeeds and `--check` returns 1 for differences or 0 for unchanged input. Errors still return 2.
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Completed without errors; `--check` found no differences. |
-| `1` | `--check` found differences without an error or unsupported diagnostic. |
-| `2` | I/O, encoding, structural, usage, or unsupported-syntax failure. |
+| `1` | `--check` found differences without a failure. |
+| `2` | An error occurred or unsupported syntax was reported without `--allow-unsupported`. |
 
 ## File handling
 
-Source decoding and encoding options are documented in [Encoding](encoding.md).
+Existing line endings are preserved by default. Use `--eol=lf` or `--eol=crlf` to normalize them. See [Encoding](encoding.md) for details.
 
 ### Path discovery
 
@@ -81,7 +85,7 @@ On macOS and other Unix platforms, `-w` writes and syncs a temporary file in the
 
 ## Rule selection
 
-All 37 catalog rules are enabled when no selection is supplied. Use `--select=all`, `--select=none`, or a comma-separated list of rule IDs, and use `--ignore=I004,S002` to disable selected rules. Rule IDs are case-sensitive; an ignored rule wins over selection. `--rules` prints the catalog and requires no input. It cannot be combined with paths, stdin selection, `--check`, `-l`, `-w`, `--explain`, `--select`, `--ignore`, `--eol`, `--utf8`, `--input-encoding`, `--path-format`, or an explicitly supplied `--dialect`.
+All 37 catalog rules are enabled when no selection is supplied. Use `--select=all`, `--select=none`, or a comma-separated list of rule IDs, and use `--ignore=I004,S002` to disable selected rules. Rule IDs are case-sensitive; an ignored rule wins over selection. `--rules` prints the catalog and requires no input. It cannot be combined with paths, stdin selection, `--check`, `-l`, `-w`, `--explain`, `--allow-unsupported`, `--select`, `--ignore`, `--eol`, `--utf8`, `--input-encoding`, `--path-format`, or an explicitly supplied `--dialect`.
 
 See the [37-rule catalog](rules.md) for stable IDs, examples, and ownership.
 
@@ -95,7 +99,9 @@ See the [37-rule catalog](rules.md) for stable IDs, examples, and ownership.
 
 ## Unsupported syntax and warnings
 
-When any rule is selected, unrecognized commands and commands unavailable in the selected dialect produce `unsupported_command` diagnostics and exit code 2. Their complete lines, including indentation, are preserved while subsequent supported statements can still be formatted. Supported raw output and DATA payloads, macros, and plain assignment RHS text are intentional preservation and do not cause command coverage diagnostics. `--select=none` skips command coverage diagnostics for encoding-only use; encoding and structural validation still apply. `--check` checks the selected formatting policy, not whole-program types, symbols, or program validity. A trusted `BREAK` or `CONTINUE` outside a loop produces an advisory `warning` with code `invalid_loop_control`; warnings do not change the exit code or prevent formatting.
+`--allow-unsupported` changes only the exit status for diagnostics with severity `unsupported`. It leaves the diagnostics and formatted output intact. The severity matters even when two diagnostics share a code. For example, an unmatched `[SKIPEND]` produces `unsupported/invalid_structure`, which the flag allows. An unmatched `ENDIF` produces `error/invalid_structure` and still exits with 2.
+
+When any rule is selected, unrecognized commands and commands unavailable in the selected dialect produce `unsupported_command` diagnostics and exit code 2 by default. Their complete lines, including indentation, are preserved while subsequent supported statements can still be formatted. Supported raw output and DATA payloads, macros, and plain assignment RHS text are intentional preservation and do not cause command coverage diagnostics. `--select=none` skips command coverage diagnostics for encoding-only use; encoding and structural validation still apply. `--check` checks the selected formatting policy, not whole-program types, symbols, or program validity. A trusted `BREAK` or `CONTINUE` outside a loop produces an advisory `warning` with code `invalid_loop_control`; warnings do not change the exit code or prevent formatting.
 
 Detailed structural and advisory behavior is described in [Formatting behavior](formatting.md).
 
@@ -104,5 +110,7 @@ Detailed structural and advisory behavior is described in [Formatting behavior](
 `--explain` writes one record per committed changed span to stderr and leaves stdout unchanged. Records use the original 1-based line and column: `path:line:column rule/I004: instruction-indent`. Ignored rules and edits rolled back with an unsupported function produce no records. It can be combined with normal output, `--check`, `-l`, or `-w`.
 
 ## Diagnostic output
+
+For both stdin and files, erafmt writes every diagnostic the formatter returns to stderr, including any that follow the first error. A single stdin request can therefore produce multiple JSON lines. If any diagnostic has severity `error`, erafmt emits no formatted source for that input and leaves the file unchanged.
 
 `--diagnostic-format=text|json` selects stderr presentation and defaults to `text`. JSON mode emits one object per line: diagnostics have `type`, `path`, `line`, `column`, `severity`, `code`, and `message`; `--explain` changes have `type=change`, `path`, `line`, `column`, `rule`, and `name`. Both event types include `path_bytes` only when the path is not valid UTF-8. This field contains the represented path's original bytes in standard base64; consumers should use it to recover the path, while `path` retains JSON's replacement-character representation. Diagnostic records use `type=diagnostic`. Positions refer to the original decoded text and use 1-based Unicode character columns; errors without a source position use `0:0`. Output failures use `<stdout>` as their diagnostic path. Source output, path lists, rule catalogs, and exit codes retain their existing behavior. The option can be combined with `--rules`; help remains text. Encoding-only changes do not generate rule records.

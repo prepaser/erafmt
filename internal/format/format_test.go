@@ -35,8 +35,8 @@ func TestFormat(t *testing.T) {
 		{"blocks", "@F\n#DIM USR_X\nIF USR_X>0\nSELECTCASE USR_X\nCASE 1,2\nPRINTL  a;b  \nCASEELSE\nSIF USR_X==0\nRETURN 0\nENDSELECT\nELSE\nSTR:0 = a;b  \nENDIF\n", "@F\n    #DIM USR_X\n\n    IF USR_X > 0\n        SELECTCASE USR_X\n            CASE 1, 2\n                PRINTL  a;b  \n            CASEELSE\n                SIF USR_X == 0\n                    RETURN 0\n        ENDSELECT\n    ELSE\n        STR:0 = a;b  \n    ENDIF\n", ERB},
 		{"data_and_functions", "@F\nPRINTDATAKL\nDATALIST\nDATAFORM  %STR%  \nENDLIST\nENDDATA\nTRYCALLLIST\nFUNC F, 1+2\nENDFUNC\n", "@F\n    PRINTDATAKL\n        DATALIST\n            DATAFORM  %STR%  \n        ENDLIST\n    ENDDATA\n    TRYCALLLIST\n        FUNC F, 1 + 2\n    ENDFUNC\n", ERB},
 		{"try_and_loops", "@F\nTRYCCALL F\nPRINTL success\nCATCH\nFOR I,0,10\nWHILE I<2\nDO\nPRINTL body\nLOOP I>0\nWEND\nNEXT\nENDCATCH\n", "@F\n    TRYCCALL F\n        PRINTL success\n    CATCH\n        FOR I, 0, 10\n            WHILE I < 2\n                DO\n                    PRINTL body\n                LOOP I > 0\n            WEND\n        NEXT\n    ENDCATCH\n", ERB},
-		{"continuation_and_sif", "@F\r\nSIF A>0\n; between\r{\nPRINTFORM  one\r\n\t two  \n  }\rRETURN 0", "@F\n    SIF A > 0\n    ; between\n        {\nPRINTFORM  one\n\t two  \n        }\n    RETURN 0\n", ERB},
-		{"headers", "\t#DEFINE M  1+2\r\n #DIMS USR_S, 2 = \"x  \"\n; comment\n\t \r", "#DEFINE M 1+2\n#DIMS USR_S, 2 = \"x  \"\n; comment\n", ERH},
+		{"continuation_and_sif", "@F\r\nSIF A>0\n; between\r{\nPRINTFORM  one\r\n\t two  \n  }\rRETURN 0", "@F\r\n    SIF A > 0\n    ; between\r        {\nPRINTFORM  one\r\n\t two  \n        }\r    RETURN 0\r", ERB},
+		{"headers", "\t#DEFINE M  1+2\r\n #DIMS USR_S, 2 = \"x  \"\n; comment\n\t \r", "#DEFINE M 1+2\r\n#DIMS USR_S, 2 = \"x  \"\n; comment\n", ERH},
 		{"conditional_merge", "@F\n[IF USR_X]\nIF A>1\n[ELSE]\nIF B<2\n[ENDIF]\nRETURN 1\nENDIF\n", "@F\n[IF USR_X]\n    IF A > 1\n[ELSE]\n    IF B < 2\n[ENDIF]\n        RETURN 1\n    ENDIF\n", ERB},
 		{"skip", "[SKIPSTART]\n@IGNORED\n{\nIF bad\n[IF USR_X]\n}\n[ENDIF]\n[SKIPEND]\n@F\nRETURN 0\n", "[SKIPSTART]\n@IGNORED\n{\nIF bad\n[IF USR_X]\n}\n[ENDIF]\n[SKIPEND]\n@F\n    RETURN 0\n", ERB},
 		{"marker_leaf", "@F\n;!; PRINTL  keep  \n;#; PRINTL debug\n;^; PRINTL ee\n", "@F\n    ;!; PRINTL  keep  \n    ;#; PRINTL debug\n    ;^; PRINTL ee\n", ERB},
@@ -149,7 +149,7 @@ func TestWarningOnlyPreprocessorFormsPreserveFile(t *testing.T) {
 	}
 
 	output, diagnostics := Format([]byte("@F\r\n[SKIPEND]\r\nRETURN 1+2"), ERB)
-	if string(output) != "@F\n[SKIPEND]\nRETURN 1+2\n" || len(diagnostics) != 1 || diagnostics[0].Severity != Unsupported {
+	if string(output) != "@F\r\n[SKIPEND]\r\nRETURN 1+2\r\n" || len(diagnostics) != 1 || diagnostics[0].Severity != Unsupported {
 		t.Fatalf("global rules output=%q diagnostics=%+v", output, diagnostics)
 	}
 }

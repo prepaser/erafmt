@@ -1,15 +1,13 @@
 package erabasic
 
-const emeeOnlyInstructionMask = dialectEMEEMask
-
 var emeeOnlyInstructions = map[string]uint8{
-	"CALLSHARP":              emeeOnlyInstructionMask,
-	"FORCE_QUIT":             emeeOnlyInstructionMask,
-	"FORCE_QUIT_AND_RESTART": emeeOnlyInstructionMask,
-	"QUIT_AND_RESTART":       emeeOnlyInstructionMask,
-	"SKIPLOG":                emeeOnlyInstructionMask,
-	"TRYCALLF":               emeeOnlyInstructionMask,
-	"TRYCALLFORMF":           emeeOnlyInstructionMask,
+	"CALLSHARP":              dialectEMEEMask,
+	"FORCE_QUIT":             dialectEMEEMask,
+	"FORCE_QUIT_AND_RESTART": dialectEMEEMask,
+	"QUIT_AND_RESTART":       dialectEMEEMask,
+	"SKIPLOG":                dialectEMEEMask,
+	"TRYCALLF":               dialectEMEEMask,
+	"TRYCALLFORMF":           dialectEMEEMask,
 }
 
 func EmeeOnlyInstruction(command string) bool {
@@ -28,7 +26,7 @@ func commandAvailability(command string, dialect Dialect) (known, available bool
 		return true, registeredDialect(spec.Dialects, dialect)
 	}
 	if mask, ok := builtinMethodMasks[command]; ok {
-		return true, methodDialect(mask, dialect)
+		return true, registeredDialect(mask, dialect)
 	}
 	return false, false
 }

@@ -37,7 +37,7 @@ func TestInputProfileEncodingErrorRepresentatives(t *testing.T) {
 		{name: "utf8", data: []byte{0xef, 0xbb, 0xbf, 0xc3, 0x28}},
 		{name: "utf16", data: []byte{0xff, 0xfe, 0x00}},
 		{name: "utf32", data: []byte{0xff, 0xfe, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00}},
-		{name: "cp932", data: []byte{0x81, 0x7f}},
+		{name: "invalid-trail", data: []byte{0x81, 0x7f}},
 	}
 	profiles := []struct {
 		name string
@@ -46,6 +46,8 @@ func TestInputProfileEncodingErrorRepresentatives(t *testing.T) {
 		{name: "auto", kind: inputEncodingAuto},
 		{name: "cp932", kind: inputEncodingCP932},
 		{name: "cp932-fallback", kind: inputEncodingCP932Fallback},
+		{name: "cp949", kind: inputEncodingCP949},
+		{name: "cp949-fallback", kind: inputEncodingCP949Fallback},
 	}
 	seen := make(map[string]bool)
 	var receipts []encodingErrorReceipt
@@ -88,8 +90,8 @@ func TestInputProfileEncodingErrorRepresentatives(t *testing.T) {
 			})
 		}
 	}
-	if len(receipts) != 11 {
-		t.Fatalf("encoding-error representatives=%d want 11: %#v", len(receipts), receipts)
+	if want := len(profiles)*len(cases) - 1; len(receipts) != want {
+		t.Fatalf("encoding-error representatives=%d want %d: %#v", len(receipts), want, receipts)
 	}
 	if output != "" {
 		data, err := json.MarshalIndent(receipts, "", "  ")
@@ -138,6 +140,8 @@ func decoderFailureCategory(err error) string {
 	switch {
 	case errors.Is(err, errUTF32):
 		return "UTF32"
+	case errors.Is(err, errCP949Bytes):
+		return "CP949"
 	case errors.Is(err, errCP932Bytes):
 		return "CP932"
 	case errors.Is(err, errBadEncoding):

@@ -57,15 +57,6 @@ func (p *formatter) syntaxCallTail(i, start, close, end int) bool {
 	return false
 }
 
-func (p *formatter) tryGotoListFuncAllowed(i, start, end, delimiter int) bool {
-	issue := p.statementAnalysis().TryGotoListFuncIssue(start, end, delimiter)
-	if issue == nil {
-		return true
-	}
-	p.syntaxProblem(i, issue.Offset, issue.Message)
-	return false
-}
-
 func (p *formatter) setCallCodeEnd(i, start, end int) int {
 	if p.CodeEnds == nil || i < 0 || i >= len(p.Lines) {
 		return end

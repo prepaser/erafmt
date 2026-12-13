@@ -108,20 +108,3 @@ func (p *formatter) syntaxSetters(i int, head []byte, base, wordEnd int, command
 	p.setCodeEnd(i, codeEnd)
 	return codeEnd
 }
-
-func (p *formatter) destinationRoleHasMarker(parts []erabasic.SyntaxSpan) bool {
-	for _, field := range parts {
-		left := p.trimInputLeft(field.Start, field.End)
-		right := p.trimInputRight(left, field.End)
-		tokens, err := p.lexSyntaxRange(left, right)
-		if err != nil {
-			continue
-		}
-		for _, token := range tokens {
-			if token.Kind == erabasic.ExprMarker {
-				return true
-			}
-		}
-	}
-	return false
-}

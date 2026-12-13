@@ -249,7 +249,7 @@ func TestERHReferenceDeclarationPreservesFileExceptGlobalRules(t *testing.T) {
 	if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "unsupported_declaration" || r.Diagnostics[0].Severity != Unsupported {
 		t.Fatalf("diagnostics=%+v output=%q", r.Diagnostics, r.Output)
 	}
-	if !bytes.Equal(r.Output, []byte("#DIM REF VALUE\n#DIM OTHER,1+2\n")) {
+	if !bytes.Equal(r.Output, []byte("#DIM REF VALUE\r\n#DIM OTHER,1+2\r\n")) {
 		t.Fatalf("output=%q", r.Output)
 	}
 }

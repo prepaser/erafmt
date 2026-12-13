@@ -16,14 +16,14 @@ func TestRunWriteMixedEOLIsStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, diagnostics bytes.Buffer
-	if code := Run([]string{"-w", "--ignore=F002", path}, unreadableInput{}, &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+	if code := Run([]string{"-w", path}, unreadableInput{}, &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("write code=%d stdout=%q diagnostics=%q", code, out.String(), diagnostics.String())
 	}
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != "@F\r    #DIM USR_X\r \n    RETURN 0\n" {
 		t.Fatalf("written source=%q err=%v", got, err)
 	}
-	if code := Run([]string{"--check", "--ignore=F002", path}, unreadableInput{}, &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+	if code := Run([]string{"--check", path}, unreadableInput{}, &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("check code=%d stdout=%q diagnostics=%q", code, out.String(), diagnostics.String())
 	}
 }
@@ -139,5 +139,38 @@ func TestRunMalformedHeaderDoesNotConvertOrWrite(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, input) || out.Len() != 0 {
 		t.Fatalf("malformed header write: bytes=%x stdout=%q err=%v", got, out.String(), err)
+	}
+}
+
+func TestRunAllowUnsupported(t *testing.T) {
+	const input = "@F\nFUTURECOMMAND  A+B\nRETURN 1+2\n"
+	const want = "@F\nFUTURECOMMAND  A+B\n    RETURN 1 + 2\n"
+	for _, tc := range []struct {
+		src    string
+		code   int
+		output string
+	}{
+		{input, 1, "<stdin>\n"},
+		{want, 0, ""},
+		{"@F\nFUTURECOMMAND\nENDIF\n", 2, ""},
+	} {
+		var out, diagnostics bytes.Buffer
+		code := Run([]string{"--check", "--allow-unsupported"}, strings.NewReader(tc.src), &out, &diagnostics)
+		if code != tc.code || out.String() != tc.output || diagnostics.Len() == 0 {
+			t.Fatalf("source=%q code=%d stdout=%q diagnostics=%q", tc.src, code, out.Bytes(), diagnostics.Bytes())
+		}
+	}
+	path := filepath.Join(t.TempDir(), "partial.ERB")
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	code := Run([]string{"-w", "--allow-unsupported", "--diagnostic-format=json", path}, unreadableInput{}, &out, &diagnostics)
+	events := decodeDiagnosticLines(t, diagnostics.Bytes())
+	if code != 0 || len(events) != 1 || events[0]["severity"] != "unsupported" {
+		t.Fatalf("code=%d diagnostics=%q", code, diagnostics.Bytes())
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != want {
+		t.Fatalf("output=%q error=%v", got, err)
 	}
 }

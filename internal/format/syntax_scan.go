@@ -16,20 +16,6 @@ func (p *formatter) scanSession(src []byte, start, end int) *erabasic.Expression
 	return s
 }
 
-func (p *formatter) syntaxAtomEnd(src []byte, start, end int) (int, bool) {
-	if start < 0 || start >= end || end > len(src) {
-		return -1, false
-	}
-	if src[start] != '@' && src[start] != '\\' {
-		return erabasic.SyntaxAtomEnd(src, start, end)
-	}
-	next, atom := erabasic.SyntaxAtomEnd(src[start:end], 0, end-start, p.scanSession(src, start, end))
-	if next >= 0 {
-		next += start
-	}
-	return next, atom
-}
-
 func (p *formatter) syntaxCommentEnd(src []byte, start, end int) (int, bool) {
 	next, found := erabasic.SyntaxCommentEnd(src[start:end], 0, end-start, p.scanSession(src, start, end))
 	return start + next, found
@@ -42,11 +28,6 @@ func (p *formatter) splitTopLevel(src []byte, start, end int, separator byte) []
 		spans[i].End += start
 	}
 	return spans
-}
-
-func (p *formatter) topEqual(src []byte, start, end int) (int, bool) {
-	next, found := erabasic.TopEqual(src[start:end], 0, end-start, p.scanSession(src, start, end))
-	return start + next, found
 }
 
 func (p *formatter) matchingDelimiter(src []byte, start, end int, open, close byte) int {

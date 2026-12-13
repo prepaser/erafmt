@@ -451,7 +451,7 @@ func builtinMethodCall(tokens []ExprToken, start int, dialect Dialect) bool {
 		return false
 	}
 	mask, known := builtinMethodMasks[string(tokens[start].Text)]
-	if !known || !methodDialect(mask, dialect) {
+	if !known || !registeredDialect(mask, dialect) {
 		return false
 	}
 	close, matched := boundedExpressionMatchingParen(tokens, start+1)

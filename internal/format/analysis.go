@@ -152,12 +152,6 @@ func (p *formatter) syncStructuralContext(ctx *erabasic.StructuralContext) {
 	p.PendingLabel = ctx.PendingLabel
 }
 
-func (p *formatter) resetFunctionAttributes() {
-	ctx := p.structuralContext()
-	ctx.ResetFunctionAttributes()
-	p.syncStructuralContext(ctx)
-}
-
 func (p *formatter) auditSharpDeclaration(i int, head []byte, base int, optional, marked, continued bool) {
 	ctx := p.structuralContext()
 	ctx.AuditSharpDeclaration(i, head, base, optional, marked, continued)
@@ -176,14 +170,6 @@ func (p *formatter) registerPrivateDeclaration(i, offset int, name string) bool 
 	result := ctx.RegisterPrivateDeclaration(i, offset, name)
 	p.syncStructuralContext(ctx)
 	return result
-}
-
-func (p *formatter) trustedReturnExpressionType(tokens []erabasic.ExprToken) erabasic.KnownValueType {
-	return p.structuralContext().TrustedReturnExpressionType(tokens)
-}
-
-func (p *formatter) returnCommandMessage(command string, value erabasic.KnownValueType) string {
-	return p.structuralContext().ReturnCommandMessage(command, value)
 }
 
 func (p *formatter) auditDollarLabel(i int, head []byte, base int, uncertain bool) {

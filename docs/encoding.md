@@ -4,14 +4,24 @@
 
 The default `--input-encoding=auto` accepts strict UTF-8 with an optional BOM and BOM-marked UTF-16LE or UTF-16BE. It rejects malformed UTF-8, invalid UTF-16 length or surrogate pairs, UTF-32, and legacy encodings.
 
-## CP932 input
+## CP932 and CP949 input
 
 ```sh
-erafmt --input-encoding=cp932 --utf8 -w legacy/
-erafmt --input-encoding=cp932-fallback --utf8 -w scripts/
+erafmt --input-encoding=cp932 --utf8 -w cp932-files/
+erafmt --input-encoding=cp949 --utf8 -w cp949-files/
+erafmt --input-encoding=cp949-fallback --utf8 --check scripts/
 ```
 
-`--input-encoding=cp932 --utf8` strictly decodes BOM-less Windows code page 932 input and writes UTF-8 with a BOM. BOM-marked UTF-8/UTF-16 remains authoritative, including validation errors. CP932 supports user-defined and vendor extension characters without replacing invalid bytes. The exact `cp932` profile overrides UTF-8 interpretation of BOM-less input; apply it to known CP932 paths. `--input-encoding=cp932-fallback --utf8` keeps valid BOM-less UTF-8 and retries strict CP932 only when UTF-8 validation fails, allowing mixed encoding trees. Fallback remains opt-in because damaged BOM-less UTF-8 can also form valid CP932 bytes. Both legacy profiles honor BOM validation and require `--utf8` in output, check, list, and write modes because CP932 re-encoding can change duplicate byte mappings. CP949 is unsupported.
+All four profiles require `--utf8` in every mode, including `--check` and `-l`. Output uses UTF-8 with a BOM. A UTF-8 or UTF-16 BOM always takes precedence. Invalid input fails without writing the file.
+
+| Input profile | Interpretation of BOM-less files |
+| --- | --- |
+| `cp932` | Windows-932, including vendor extensions and user-defined characters. |
+| `cp949` | Windows-949, including extended Hangul syllables. |
+| `cp932-fallback` | UTF-8 if valid, otherwise CP932. |
+| `cp949-fallback` | UTF-8 if valid, otherwise CP949. |
+
+Use an exact profile when the encoding is known. Some byte sequences are valid in multiple encodings and represent different text. The fallback profiles never guess between CP932 and CP949.
 
 ## Output encoding
 
@@ -24,7 +34,9 @@ UTF-8/UTF-16 encoding and BOM are restored after formatting by default. `--utf8`
 
 ## Line endings
 
-F002 normalizes line endings to LF by default or CRLF with `--eol=crlf`; `--eol=lf|crlf` selects style but does not enable F002. When F002 is ignored, explicit `--eol`/`Options.EOL` has priority for inserted L004/L007/F001 terminators; `DefaultEOL` uses the adjacent or last surviving EOL and falls back to LF.
+By default, existing LF, CRLF, and CR terminators are preserved, including mixed line endings. Newly inserted lines use a nearby or last surviving terminator, falling back to LF.
+
+Use `--eol=lf` or `--eol=crlf` to normalize the file. Normalization requires F002 and an explicit style. Selecting F002 alone preserves existing terminators. With F002 disabled, the explicit style applies only to new line breaks inserted by L004, L007, and F001.
 
 ## BOM boundaries
 

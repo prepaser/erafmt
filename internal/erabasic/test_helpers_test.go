@@ -18,10 +18,6 @@ func headerArgumentIssueWithSession(src []byte, start, end int, session *Express
 	return headerArgumentIssue{}, false
 }
 
-func linesOf(src []byte) []Line {
-	return linesOfWithSpace(src, false)
-}
-
 func validateHeader(head []byte) headerValidation {
 	return validateHeaderWithSession(head, NewExpressionSession(head))
 }
@@ -29,10 +25,6 @@ func validateHeader(head []byte) headerValidation {
 func formFingerprintMode(src []byte, mode FormMode) ([]byte, error) {
 	session := NewExpressionSession(src)
 	return session.FormFingerprintAt(ExpressionSourceOriginal, 0, len(src), mode)
-}
-
-func linesOfWithSpace(src []byte, allowFullwidth bool) []Line {
-	return MakeLinesWithSpace(src, allowFullwidth, 0)
 }
 
 func lexExpression(src []byte, base int) ([]ExprToken, error) {

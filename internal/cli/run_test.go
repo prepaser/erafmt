@@ -309,6 +309,9 @@ func TestReplaceFileRestoresPermissions(t *testing.T) {
 	if err := os.WriteFile(path, []byte("a"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	state, err := captureState(path)
 	if err != nil {
 		t.Fatal(err)

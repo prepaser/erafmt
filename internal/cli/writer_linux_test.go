@@ -125,6 +125,9 @@ func TestReplacementTempUsesPrivateStageAndSafeCleanup(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(victim, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	temp, cleanup, err := createReplacementTemp(path)
 	if err != nil {
 		t.Fatal(err)

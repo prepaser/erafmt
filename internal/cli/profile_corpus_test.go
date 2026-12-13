@@ -493,6 +493,8 @@ func encodingName(kind encodingKind) string {
 		return "utf16be"
 	case encodingCP932:
 		return "cp932"
+	case encodingCP949:
+		return "cp949"
 	default:
 		return "unknown"
 	}

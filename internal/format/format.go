@@ -397,10 +397,6 @@ func (p *formatter) resourceProblem(i, offset int, message string) {
 	p.diagnostics = append(p.diagnostics, Diagnostic{Line: position.Line, Column: position.Column, Severity: Error, Code: "resource_limit", Message: message})
 }
 
-func (p *formatter) structureLimitExceeded(command string) bool {
-	return p.DocumentSession.SourceStructureLimitExceeded(command)
-}
-
 func (p *formatter) problem(i, offset int, code, message string, severity erabasic.Severity) {
 	if severity == erabasic.Unsupported {
 		if p.Preserved {

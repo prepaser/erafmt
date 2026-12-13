@@ -195,7 +195,7 @@ func setterBuiltinCall(tokens []ExprToken, dialect Dialect) bool {
 		return false
 	}
 	mask, ok := builtinMethodMasks[string(tokens[0].Text)]
-	return ok && methodDialect(mask, dialect)
+	return ok && registeredDialect(mask, dialect)
 }
 
 func setterMatchingParen(tokens []ExprToken) int {

@@ -130,7 +130,8 @@ func TestRunUTF8ErrorsDoNotWrite(t *testing.T) {
 
 func TestRunUTF8WarningPreprocessorWrite(t *testing.T) {
 	text := []byte("@F\r\n[SKIPEND]\r\nPRINTL text €  % raw ;!;  \r\nRETURN 1+2")
-	want := append([]byte{0xEF, 0xBB, 0xBF}, []byte("@F\n[SKIPEND]\nPRINTL text €  % raw ;!;  \nRETURN 1+2\n")...)
+	want := append([]byte{0xEF, 0xBB, 0xBF}, text...)
+	want = append(want, '\r', '\n')
 	for _, doc := range []sourceDocument{
 		{encoding: encodingUTF16LE, bom: []byte{0xFF, 0xFE}},
 		{encoding: encodingUTF16BE, bom: []byte{0xFE, 0xFF}},
@@ -150,6 +151,31 @@ func TestRunUTF8WarningPreprocessorWrite(t *testing.T) {
 		got, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("warning changed code or payload: output=%x want=%x err=%v", got, want, err)
+		}
+	}
+}
+
+func TestRunCP949(t *testing.T) {
+	for _, tc := range []struct{ profile, input, want string }{
+		{"cp949", "\xb0\xa1\x81\x41", "\uac00\uac02"},
+		{"cp949-fallback", "\x81\x41", "\uac02"},
+		{"cp949", "\xc2\xa3", "\uc9d9"},
+		{"cp949-fallback", "\xc2\xa3", "£"},
+	} {
+		var out, diagnostics bytes.Buffer
+		src := "@F\r\nPRINTL " + tc.input + "\r\n"
+		want := "\ufeff@F\r\n    PRINTL " + tc.want + "\r\n"
+		args := []string{"--input-encoding=" + tc.profile, "--utf8"}
+		code := Run(args, bytes.NewBufferString(src), &out, &diagnostics)
+		if code != 0 || out.String() != want {
+			t.Fatalf("%s input=%x code=%d output=%q diagnostics=%q", tc.profile, tc.input, code, out.Bytes(), diagnostics.Bytes())
+		}
+	}
+	for _, src := range []string{"\x81", "\x81\x20", "\xc9\xa1"} {
+		var out, diagnostics bytes.Buffer
+		code := Run([]string{"--input-encoding=cp949", "--utf8"}, bytes.NewBufferString(src), &out, &diagnostics)
+		if code != 2 || out.Len() != 0 || !bytes.Contains(diagnostics.Bytes(), []byte(errCP949Bytes.Error())) {
+			t.Fatalf("input=%x code=%d output=%q diagnostics=%q", src, code, out.Bytes(), diagnostics.Bytes())
 		}
 	}
 }

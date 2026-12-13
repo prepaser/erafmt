@@ -142,7 +142,7 @@ func TestCP932OutputRequiresUTF8(t *testing.T) {
 
 func TestRunCP932Stdin(t *testing.T) {
 	input := []byte("PRINTL \x82\xA0\r\n")
-	want := append([]byte{0xEF, 0xBB, 0xBF}, []byte("PRINTL あ\n")...)
+	want := append([]byte{0xEF, 0xBB, 0xBF}, []byte("PRINTL あ\r\n")...)
 	var out, diagnostics bytes.Buffer
 	if code := Run([]string{"--input-encoding=cp932", "--utf8"}, bytes.NewReader(input), &out, &diagnostics); code != 0 {
 		t.Fatalf("Run() = %d, diagnostics %q", code, diagnostics.String())
@@ -170,7 +170,7 @@ func TestRunCP932FilesConvertAtomically(t *testing.T) {
 	if code := Run([]string{"--input-encoding=cp932", "--utf8", "-w", path}, strings.NewReader(""), &out, &diagnostics); code != 0 {
 		t.Fatalf("write = %d, diagnostics %q", code, diagnostics.String())
 	}
-	want := append([]byte{0xEF, 0xBB, 0xBF}, []byte("PRINTL あ\n")...)
+	want := append([]byte{0xEF, 0xBB, 0xBF}, []byte("PRINTL あ\r\n")...)
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("written file = %x, want %x, err=%v", got, want, err)
 	}

@@ -29,10 +29,6 @@ func (p *formatter) continuationNilDispatchUnknown(input *erabasic.ContinuationI
 	return p.continuationSemanticContext().ContinuationNilDispatchUnknown(input)
 }
 
-func (p *formatter) continuationDeclarationSafe(head []byte) bool {
-	return erabasic.ContinuationDeclarationSafe(p.ContinuationSeparator != nil, p.Optional, p.conditional(), head)
-}
-
 func continuationLabelStateCommittedFor(p *formatter, src []byte) bool {
 	return erabasic.ContinuationLabelStateCommitted(p.Dialect, p.AllowFullwidthSpace, p.Optional, p.conditional(), src) && len(p.Opaque) != 0 && !p.Opaque[0]
 }

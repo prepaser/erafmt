@@ -420,7 +420,7 @@ func (c *PreprocessorContext) HeadRole(head []byte) string {
 		return command
 	}
 	if start, _, ok := c.assignmentBoundary(head); ok {
-		if name, variable := c.variableLHS(head[:start]); variable && (!ReservedInstruction(name) && !methodDialect(builtinMethodMasks[name], c.Dialect) || c.UnavailableAssignment(head, name)) {
+		if name, variable := c.variableLHS(head[:start]); variable && (!ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], c.Dialect) || c.UnavailableAssignment(head, name)) {
 			return "SET"
 		}
 		return ""
@@ -503,7 +503,7 @@ func (c *PreprocessorContext) assignmentBoundary(head []byte) (int, AssignmentOp
 
 func (c *PreprocessorContext) assignmentLHS(src []byte) bool {
 	name, ok := c.variableLHS(src)
-	return ok && !ReservedInstruction(name) && !methodDialect(builtinMethodMasks[name], c.Dialect)
+	return ok && !ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], c.Dialect)
 }
 
 func (c *PreprocessorContext) variableLHS(src []byte) (string, bool) {
@@ -539,7 +539,7 @@ func (c *PreprocessorContext) UnavailableAssignment(head []byte, name string) bo
 
 func (c *PreprocessorContext) UnavailableMethodAssignment(head []byte, command string) (AssignmentOp, bool) {
 	mask, ok := builtinMethodMasks[command]
-	if !ok || methodDialect(mask, c.Dialect) || ReservedInstruction(command) {
+	if !ok || registeredDialect(mask, c.Dialect) || ReservedInstruction(command) {
 		return AssignmentOp{}, false
 	}
 	start, op, ok := c.assignmentBoundary(head)

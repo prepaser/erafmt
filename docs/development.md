@@ -24,6 +24,12 @@ Metadata accounting is shared by analysis, diagnostics, edits, and continuation 
 
 Language tests live with the analyzer. Formatting, edit mapping, public API, and CLI preservation tests exercise the formatting facade. The CLI preservation oracle remains independent of the production analyzer.
 
+## Dialect catalogs
+
+Register commands in `internal/erabasic/command_analysis.go` with their argument mode, arity, and dialect mask. The reserved instruction set includes registered commands and the EMEE-only instructions in `syntax_dialect.go` automatically. Use `commands.go` for the remaining reserved names.
+
+In `method_signatures.go`, shared signatures apply to all dialects. The modern table adds EMEE methods and overrides shared signatures where the arguments differ. Only methods without signatures need separate name entries in `command_analysis.go`. Update the independent corpus catalog in `internal/cli` when method availability changes.
+
 ## Build
 
 `VERSION` at the repository root contains the project version. Update it when preparing a release.
@@ -62,7 +68,7 @@ ERAFMT_CORPUS_REPORT=/path/to/report.json \
 go test ./internal/cli -run '^TestCorpus$' -count=1
 ```
 
-Optional corpus audits use `ERAFMT_CORPUS=/path/to/copied/scripts` and `ERAFMT_CORPUS_DIALECT=common|emuera1824|emee`. `TestCorpus` fails when no ERB or ERH targets are discovered or a discovered file cannot be read; read failures retain their paths and errors in the report. `ERAFMT_CORPUS_INPUT_ENCODING=auto|cp932|cp932-fallback` selects the audit input profile. Default auto verifies source encoding/BOM round trips; legacy profiles verify UTF-8 BOM conversion for nonfatal results. Fatal inputs retain their original encoded bytes and count as unchanged. Reports record the effective input/output profiles and the exact continuation separator, including an empty value or surrounding spaces. `ERAFMT_CORPUS_ALLOW_FULLWIDTH_SPACE=true|false` passes the same grammar option to formatting, preservation checks, and representative CLI writes. `ERAFMT_CORPUS_CONTINUATION_SEPARATOR` opts corpus verification into the exact continuation join, including an explicitly empty value; unset keeps continuation interiors byte-sensitive.
+Optional corpus audits use `ERAFMT_CORPUS=/path/to/copied/scripts` and `ERAFMT_CORPUS_DIALECT=common|emuera1824|emee`. `TestCorpus` fails when no ERB or ERH targets are discovered or a discovered file cannot be read; read failures retain their paths and errors in the report. `ERAFMT_CORPUS_INPUT_ENCODING=auto|cp932|cp932-fallback|cp949|cp949-fallback` selects the audit input profile. Default auto verifies source encoding/BOM round trips; legacy profiles verify UTF-8 BOM conversion for nonfatal results. Fatal inputs retain their original encoded bytes and count as unchanged. Reports record the effective input/output profiles and the exact continuation separator, including an empty value or surrounding spaces. `ERAFMT_CORPUS_ALLOW_FULLWIDTH_SPACE=true|false` passes the same grammar option to formatting, preservation checks, and representative CLI writes. `ERAFMT_CORPUS_CONTINUATION_SEPARATOR` opts corpus verification into the exact continuation join, including an explicitly empty value; unset keeps continuation interiors byte-sensitive.
 
 `TestCorpus` verifies that a second formatting pass preserves output bytes and severity/code counts and produces no further changes. Source positions may shift after formatting. A failed reentry check excludes the file from `Verified`.
 

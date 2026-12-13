@@ -16,14 +16,6 @@ func (p *SemanticContext) setterInvalidDestination(tokens []ExprToken) bool {
 	return setterInvalidDestination(tokens, p.Dialect)
 }
 
-func (p *SemanticContext) setterKnownName(name []byte) bool {
-	return setterKnownNameForDialect(name, p.Dialect)
-}
-
-func (p *SemanticContext) setterBuiltinCall(tokens []ExprToken) bool {
-	return setterBuiltinCall(tokens, p.Dialect)
-}
-
 type SetterValidationState struct {
 	MacroPrefix     bool
 	DestinationType KnownValueType

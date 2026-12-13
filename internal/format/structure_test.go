@@ -54,7 +54,7 @@ func TestERHRetainsSupportedHeaderForms(t *testing.T) {
 func TestUnsupportedERHPreservesSyntaxWithFileRules(t *testing.T) {
 	src := []byte("#DIM USR_NUM,1+2\r\n#LOCALSIZE 2+3")
 	r := FormatWithOptions(src, ERH, Options{})
-	if !bytes.Equal(r.Output, []byte("#DIM USR_NUM,1+2\n#LOCALSIZE 2+3\n")) || len(r.Diagnostics) != 1 {
+	if !bytes.Equal(r.Output, []byte("#DIM USR_NUM,1+2\r\n#LOCALSIZE 2+3\r\n")) || len(r.Diagnostics) != 1 {
 		t.Fatalf("result=%+v", r)
 	}
 	for _, change := range r.Changes {

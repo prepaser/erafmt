@@ -43,17 +43,3 @@ func (p *formatter) declarationRegionLine(i int) (erabasic.DeclarationRegionLine
 		BodyStart:       i < len(p.BodyStarts) && p.BodyStarts[i],
 	}, true
 }
-
-func (p *formatter) declarationBodyStart(start, limit int) (int, bool) {
-	return p.declarationRegionBodyStart(start, limit)
-}
-
-func (p *formatter) declarationPrologueLine(i int, sawDim *bool) bool {
-	fact, ok := p.declarationRegionLine(i)
-	return ok && p.declarationRegionAnalysis().Prologue(fact, sawDim)
-}
-
-func (p *formatter) provenDeclarationBody(i int) bool {
-	fact, ok := p.declarationRegionLine(i)
-	return ok && p.declarationRegionAnalysis().ProvenBody(fact)
-}

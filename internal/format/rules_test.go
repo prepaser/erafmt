@@ -55,6 +55,9 @@ func TestRuleSelection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(string(tt.rule), func(t *testing.T) {
 			options := Options{Select: []RuleID{tt.rule}}
+			if tt.rule == LineEndingNormalization {
+				options.EOL = LF
+			}
 			if tt.rule == PixelUnitSpacing {
 				options.Dialect = EMEE
 			}

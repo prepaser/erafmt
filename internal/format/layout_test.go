@@ -338,7 +338,7 @@ func TestDeclarationBodyPayloadBoundaries(t *testing.T) {
 
 func TestLayoutBatchedEdits(t *testing.T) {
 	input := []byte("\r\n \t\r\n@A\r\n#DIM USR_X\r\nPRINTL raw  ;literal  \r\n \t\r\n\r\n  ; docs\r\n@B\r\n#DIM USR_Y\r\nRETURN 0\r\n\r\n \t")
-	options := Options{Select: []RuleID{InstructionIndent, DeclarationIndent, CommentIndent, FunctionSeparation, DeclarationBodySeparation, BlankLineWhitespace, BlankLineRuns, FileBoundaryBlankLines, LineEndingNormalization, FinalNewline}}
+	options := Options{Select: []RuleID{InstructionIndent, DeclarationIndent, CommentIndent, FunctionSeparation, DeclarationBodySeparation, BlankLineWhitespace, BlankLineRuns, FileBoundaryBlankLines, LineEndingNormalization, FinalNewline}, EOL: LF}
 	r := FormatWithOptions(input, ERB, options)
 	want := "@A\n    #DIM USR_X\n\n    PRINTL raw  ;literal  \n\n; docs\n@B\n    #DIM USR_Y\n\n    RETURN 0\n"
 	if string(r.Output) != want || len(r.Diagnostics) != 0 {
@@ -394,7 +394,7 @@ func TestBlankLineWhitespacePreservesMixedEOLBoundaries(t *testing.T) {
 		{"@F\rRETURN 0\r \n", "@F\rRETURN 0\r", Options{Select: []RuleID{BlankLineWhitespace, FileBoundaryBlankLines}}},
 		{"@F\rRETURN 0\r \nRETURN 1", "@F\rRETURN 0\r \nRETURN 1\n", Options{Select: []RuleID{BlankLineWhitespace, FinalNewline}}},
 		{"@F\rRETURN 0\r　\t\nRETURN 1\n", "@F\rRETURN 0\r　\t\nRETURN 1\n", Options{Select: []RuleID{BlankLineWhitespace}, AllowFullwidthSpace: true}},
-		{"@F\r#DIM USR_X\r \nRETURN 0\n", "@F\n#DIM USR_X\n\nRETURN 0\n", Options{Select: []RuleID{BlankLineWhitespace, DeclarationBodySeparation, LineEndingNormalization}}},
+		{"@F\r#DIM USR_X\r \nRETURN 0\n", "@F\n#DIM USR_X\n\nRETURN 0\n", Options{Select: []RuleID{BlankLineWhitespace, DeclarationBodySeparation, LineEndingNormalization}, EOL: LF}},
 		{"@F\r#DIM USR_X\r \nRETURN 0\n", "@F\r\n#DIM USR_X\r\n\r\nRETURN 0\r\n", Options{Select: []RuleID{BlankLineWhitespace, DeclarationBodySeparation, LineEndingNormalization}, EOL: CRLF}},
 	} {
 		r := FormatWithOptions([]byte(test.src), ERB, test.options)
@@ -546,5 +546,31 @@ func TestFullwidthMarkerPrefixRemainsAnOrdinaryComment(t *testing.T) {
 		if string(r.Output) != "; 　"+marker+"\n" || len(r.Changes) != 1 || r.Changes[0].Rule != CommentPrefixSpacing {
 			t.Fatalf("input=%q output=%q changes=%+v diagnostics=%+v", input, r.Output, r.Changes, r.Diagnostics)
 		}
+	}
+}
+
+func TestDefaultEOLPreservesLineEndings(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, want string
+		options            Options
+	}{
+		{"crlf", "@F\r\n    RETURN 0\r\n", "@F\r\n    RETURN 0\r\n", Options{}},
+		{"mixed", "@F\r\n    RETURN 0\n    RETURN 1\r", "@F\r\n    RETURN 0\n    RETURN 1\r", Options{}},
+		{"selected", "@F\r\nRETURN 0\r", "@F\r\nRETURN 0\r", Options{Select: []RuleID{LineEndingNormalization}}},
+		{"lf", "@F\r\nRETURN 0\r", "@F\nRETURN 0\n", Options{Select: []RuleID{LineEndingNormalization}, EOL: LF}},
+		{"crlf selected", "@F\nRETURN 0\r", "@F\r\nRETURN 0\r\n", Options{Select: []RuleID{LineEndingNormalization}, EOL: CRLF}},
+		{"ignored", "@F\r\nRETURN 0\r", "@F\r\nRETURN 0\r", Options{Select: []RuleID{LineEndingNormalization}, Ignore: []RuleID{LineEndingNormalization}, EOL: LF}},
+		{"final newline", "@F\r\n    RETURN 0", "@F\r\n    RETURN 0\r\n", Options{}},
+		{"function gap", "@F\r\n    RETURN 0\r\n@G\n    RETURN 1\n", "@F\r\n    RETURN 0\r\n\r\n@G\n    RETURN 1\n", Options{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := FormatWithOptions([]byte(tc.source), ERB, tc.options)
+			if string(r.Output) != tc.want || len(r.Diagnostics) != 0 {
+				t.Fatalf("output=%q diagnostics=%+v want=%q", r.Output, r.Diagnostics, tc.want)
+			}
+			if again := FormatWithOptions(r.Output, ERB, tc.options); !bytes.Equal(again.Output, r.Output) || len(again.Changes) != 0 {
+				t.Fatalf("unstable output: %+v", again)
+			}
+		})
 	}
 }

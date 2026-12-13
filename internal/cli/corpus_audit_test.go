@@ -227,25 +227,22 @@ func TestCorpus(t *testing.T) {
 }
 
 func corpusOutputEncoding(input inputEncodingKind) string {
-	if input == inputEncodingCP932 || input == inputEncodingCP932Fallback {
+	if input != inputEncodingAuto {
 		return "utf8-bom"
 	}
 	return "preserve"
 }
 
 func encodeCorpusOutput(doc sourceDocument, text []byte, input inputEncodingKind) ([]byte, error) {
-	if input == inputEncodingCP932 || input == inputEncodingCP932Fallback {
+	if input != inputEncodingAuto {
 		return encodeOutput(doc, text, true)
 	}
 	return encodeSource(doc, text)
 }
 
 func validateCorpusOutput(output []byte) error {
-	if bytes.Contains(output, []byte{'\r'}) {
-		return fmt.Errorf("nonfatal output contains CR")
-	}
-	if len(output) != 0 && output[len(output)-1] != '\n' {
-		return fmt.Errorf("nonfatal nonempty output lacks final LF")
+	if len(output) != 0 && output[len(output)-1] != '\n' && output[len(output)-1] != '\r' {
+		return fmt.Errorf("nonfatal nonempty output lacks a final line ending")
 	}
 	return nil
 }

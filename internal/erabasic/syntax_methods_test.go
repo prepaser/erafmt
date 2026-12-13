@@ -11,13 +11,13 @@ func TestBuiltinMethodDialectSets(t *testing.T) {
 			t.Fatalf("method %q is missing", name)
 		}
 	}
-	if methodDialect(builtinMethodMasks["SETVAR"], CommonDialect) {
+	if registeredDialect(builtinMethodMasks["SETVAR"], CommonDialect) {
 		t.Fatal("EM+EE-only SETVAR is enabled in common dialect")
 	}
-	if !methodDialect(builtinMethodMasks["SETVAR"], EMEE) {
+	if !registeredDialect(builtinMethodMasks["SETVAR"], EMEE) {
 		t.Fatal("SETVAR is disabled in EM+EE dialect")
 	}
-	if methodDialect(builtinMethodMasks["SETVAR"], Emuera1824) {
+	if registeredDialect(builtinMethodMasks["SETVAR"], Emuera1824) {
 		t.Fatal("SETVAR is enabled in Emuera 1.824 dialect")
 	}
 }

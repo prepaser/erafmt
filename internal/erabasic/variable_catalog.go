@@ -54,7 +54,7 @@ var builtinVariables = func() map[string]BuiltinVariable {
 		{"MONEYLABEL DRAWLINESTR EMUERA_VERSION __FILE__ __FUNCTION__", BuiltinVariable{Value: KnownValueString, ReadOnly: true, HeaderDefault: headerBuiltinDefaultConstant}},
 		{"WINDOW_TITLE", BuiltinVariable{Value: KnownValueString, HeaderDefault: headerBuiltinDefaultRuntime}},
 	} {
-		for _, name := range strings.Fields(group.names) {
+		for name := range strings.FieldsSeq(group.names) {
 			variables[name] = group.info
 		}
 	}
@@ -71,7 +71,7 @@ var modernBuiltinVariables = map[string]BuiltinVariable{
 var builtinStringIndexPositions = func() map[string]uint8 {
 	positions := make(map[string]uint8)
 	add := func(mask uint8, names string) {
-		for _, name := range strings.Fields(names) {
+		for name := range strings.FieldsSeq(names) {
 			positions[name] = mask
 		}
 	}

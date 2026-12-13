@@ -71,7 +71,7 @@ func (a *DeclarationRegionAnalysis) ProvenBody(line DeclarationRegionLine) bool 
 	lhsSession := a.session(src)
 	tokens, err := lhsSession.LexRange(ExpressionSourceOriginal, 0, len(src), 0)
 	name, variable := VariableLHSFromTokens(tokens, err)
-	return variable && !ReservedInstruction(name) && !methodDialect(builtinMethodMasks[name], a.Dialect)
+	return variable && !ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], a.Dialect)
 }
 
 func (a *DeclarationRegionAnalysis) BodyStart(lines iter.Seq[DeclarationRegionLine]) (int, bool) {

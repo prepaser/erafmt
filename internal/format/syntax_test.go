@@ -221,7 +221,7 @@ func TestInstructionIdentityAmbiguityPreservesBody(t *testing.T) {
 	}
 	input = []byte("@BAD\r\nIF　USR_X\r\nRETURN 0\r\nENDIF\r\n@GOOD\r\nRETURN 1\r\n")
 	r = FormatWithOptions(input, ERB, Options{})
-	want := "@BAD\nIF　USR_X\nRETURN 0\nENDIF\n@GOOD\n    RETURN 1\n"
+	want := "@BAD\r\nIF　USR_X\r\nRETURN 0\r\nENDIF\r\n@GOOD\r\n    RETURN 1\r\n"
 	if string(r.Output) != want || len(r.Diagnostics) != 1 || r.Diagnostics[0].Severity != Unsupported {
 		t.Fatalf("output %q, diagnostics %+v", r.Output, r.Diagnostics)
 	}

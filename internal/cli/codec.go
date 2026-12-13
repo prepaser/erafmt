@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/korean"
 )
 
 type encodingKind uint8
@@ -15,6 +17,7 @@ const (
 	encodingUTF16LE
 	encodingUTF16BE
 	encodingCP932
+	encodingCP949
 )
 
 type inputEncodingKind uint8
@@ -23,6 +26,8 @@ const (
 	inputEncodingAuto inputEncodingKind = iota
 	inputEncodingCP932
 	inputEncodingCP932Fallback
+	inputEncodingCP949
+	inputEncodingCP949Fallback
 )
 
 type sourceDocument struct {
@@ -33,6 +38,7 @@ type sourceDocument struct {
 }
 
 var (
+	errCP949Bytes  = errors.New("input is not valid CP949")
 	errUTF32       = errors.New("UTF-32 is not supported")
 	errBadEncoding = errors.New("input is not valid UTF-8 or BOM-marked UTF-16")
 )
@@ -57,24 +63,28 @@ func decodeSourceWithEncoding(data []byte, requested inputEncodingKind) (sourceD
 		}
 		return sourceDocument{text: data, encoding: encodingUTF8, bom: bom, raw: raw}, nil
 	}
-	if requested == inputEncodingCP932 {
-		text, err := decodeCP932(data)
-		if err != nil {
-			return sourceDocument{}, err
+	if requested != inputEncodingCP932 && requested != inputEncodingCP949 && utf8.Valid(data) {
+		return sourceDocument{text: data, encoding: encodingUTF8, raw: raw}, nil
+	}
+	doc := sourceDocument{raw: raw}
+	var err error
+	switch requested {
+	case inputEncodingCP932, inputEncodingCP932Fallback:
+		doc.encoding = encodingCP932
+		doc.text, err = decodeCP932(data)
+	case inputEncodingCP949, inputEncodingCP949Fallback:
+		doc.encoding = encodingCP949
+		doc.text, err = korean.EUCKR.NewDecoder().Bytes(data)
+		if err != nil || bytes.ContainsRune(doc.text, utf8.RuneError) {
+			return sourceDocument{}, errCP949Bytes
 		}
-		return sourceDocument{text: text, encoding: encodingCP932, raw: raw}, nil
+	default:
+		return sourceDocument{}, errBadEncoding
 	}
-	if utf8.Valid(data) {
-		return sourceDocument{text: data, encoding: encodingUTF8, bom: bom, raw: raw}, nil
+	if err != nil {
+		return sourceDocument{}, err
 	}
-	if requested == inputEncodingCP932Fallback {
-		text, err := decodeCP932(data)
-		if err != nil {
-			return sourceDocument{}, err
-		}
-		return sourceDocument{text: text, encoding: encodingCP932, raw: raw}, nil
-	}
-	return sourceDocument{}, errBadEncoding
+	return doc, nil
 }
 
 func decodeUTF16(data []byte, enc encodingKind, bom, raw []byte) (sourceDocument, error) {
@@ -139,7 +149,7 @@ func encodeOutput(doc sourceDocument, text []byte, utf8Output bool) ([]byte, err
 		return nil, errBadEncoding
 	}
 	if doc.raw != nil && bytes.Equal(text, doc.text) {
-		if !utf8Output && doc.encoding != encodingCP932 {
+		if !utf8Output && doc.encoding != encodingCP932 && doc.encoding != encodingCP949 {
 			return doc.raw, nil
 		}
 		if utf8Output && doc.encoding == encodingUTF8 && bytes.Equal(doc.bom, []byte{0xEF, 0xBB, 0xBF}) {
@@ -174,6 +184,8 @@ func encodeSource(doc sourceDocument, text []byte) ([]byte, error) {
 		return append(out, body...), nil
 	case encodingCP932:
 		return nil, errCP932Output
+	case encodingCP949:
+		return nil, errors.New("CP949 input requires --utf8 output")
 	default:
 		return nil, errBadEncoding
 	}

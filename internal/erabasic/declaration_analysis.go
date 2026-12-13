@@ -252,7 +252,7 @@ func (c *SemanticContext) DeclarationMacroNameSpan(span SyntaxSpan) bool {
 		return false
 	}
 	mask, ok := builtinMethodMasks[name]
-	return !ok || !methodDialect(mask, c.Dialect)
+	return !ok || !registeredDialect(mask, c.Dialect)
 }
 
 func (c *SemanticContext) DeclarationReservedName(start, end int) bool {
@@ -274,7 +274,7 @@ func (c *SemanticContext) DeclarationReservedName(start, end int) bool {
 		return true
 	}
 	mask, ok := builtinMethodMasks[name]
-	return ok && methodDialect(mask, c.Dialect)
+	return ok && registeredDialect(mask, c.Dialect)
 }
 
 func (c *SemanticContext) PrivateDeclarationNameMacroPossible(spans []SyntaxSpan) bool {

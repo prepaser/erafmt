@@ -192,10 +192,6 @@ func (p *formatter) graphicsKnownStringField(i int, field erabasic.SyntaxSpan) b
 	return true
 }
 
-func (p *formatter) graphicsStringSpan(left, right int) bool {
-	return p.semanticContext().GraphicsStringSpan(left, right)
-}
-
 func (p *formatter) graphicsNumericField(i int, field erabasic.SyntaxSpan, allowUnit bool) bool {
 	check := p.semanticContext().GraphicsNumericFieldCheck(field, allowUnit, p.rules[PixelUnitSpacing])
 	if !check.Valid {
@@ -220,20 +216,4 @@ func (p *formatter) graphicsNumericField(i int, field erabasic.SyntaxSpan, allow
 
 func (p *formatter) graphicsFieldTokens(left, right int) ([]erabasic.ExprToken, bool, bool) {
 	return p.semanticContext().GraphicsFieldTokens(left, right)
-}
-
-func (p *formatter) graphicsDebugMarker(left, right int) bool {
-	return p.semanticContext().GraphicsDebugMarker(left, right)
-}
-
-func (p *formatter) graphicsUnitSpan(left, right int) (exprEnd, unitStart int, ok bool) {
-	return p.semanticContext().GraphicsUnitSpan(left, right)
-}
-
-func (p *formatter) graphicsUnitCandidate(left, right int) (exprEnd, unitStart int, ok bool) {
-	return p.semanticContext().GraphicsUnitCandidate(left, right)
-}
-
-func (p *formatter) graphicsExpressionComplete(left, right int) bool {
-	return p.semanticContext().GraphicsExpressionComplete(left, right)
 }

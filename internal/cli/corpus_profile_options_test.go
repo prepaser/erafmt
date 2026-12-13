@@ -42,14 +42,7 @@ func corpusInputEncoding() (inputEncodingKind, string, error) {
 	if err != nil {
 		return kind, value, err
 	}
-	switch kind {
-	case inputEncodingCP932:
-		return kind, "cp932", nil
-	case inputEncodingCP932Fallback:
-		return kind, "cp932-fallback", nil
-	default:
-		return kind, "auto", nil
-	}
+	return kind, strings.ToLower(value), nil
 }
 
 func corpusAllowFullwidthSpace() (bool, error) {

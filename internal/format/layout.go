@@ -34,9 +34,6 @@ func (p *formatter) effectiveEOL() []byte {
 	case CRLF:
 		return []byte{'\r', '\n'}
 	}
-	if p.rules[LineEndingNormalization] {
-		return []byte{'\n'}
-	}
 	last := len(p.Lines) - 1
 	if !p.PreserveFile && p.rules[FileBoundaryBlankLines] {
 		for last >= 0 && p.ordinaryBlank(last) {
@@ -365,7 +362,7 @@ func (p *formatter) layoutBlankLines(boundary map[int]bool) {
 		if p.rules[BlankLineWhitespace] {
 			for k := i; k < j; k++ {
 				l := p.Lines[k]
-				if !p.rules[LineEndingNormalization] && l.Start > 0 && p.Src[l.Start-1] == '\r' && l.BodyEnd < l.End && p.Src[l.BodyEnd] == '\n' {
+				if !p.normalizesEOL() && l.Start > 0 && p.Src[l.Start-1] == '\r' && l.BodyEnd < l.End && p.Src[l.BodyEnd] == '\n' {
 					continue
 				}
 				p.addEdit(k, l.Start, l.BodyEnd, nil, BlankLineWhitespace)
@@ -459,7 +456,7 @@ func (p *formatter) layoutFunctions(eol []byte, info layoutInfo) {
 }
 
 func (p *formatter) eolBeforeLine(i int, fallback []byte) []byte {
-	if p.rules[LineEndingNormalization] {
+	if p.normalizesEOL() {
 		return fallback
 	}
 	if i > 0 && i < len(p.Lines) {
@@ -593,8 +590,12 @@ func (p *formatter) layoutDeletions() {
 	p.recalculateEditBytes()
 }
 
+func (p *formatter) normalizesEOL() bool {
+	return p.rules[LineEndingNormalization] && p.eol != DefaultEOL
+}
+
 func (p *formatter) layoutLineEndings(eol []byte) {
-	if !p.rules[LineEndingNormalization] || len(eol) == 0 {
+	if !p.normalizesEOL() || len(eol) == 0 {
 		return
 	}
 	for i, l := range p.Lines {
@@ -635,7 +636,7 @@ func (p *formatter) layoutFinalNewline(eol []byte) {
 	if summary.empty || summary.last == '\n' || summary.last == '\r' {
 		return
 	}
-	if p.eol == DefaultEOL && !p.rules[LineEndingNormalization] {
+	if p.eol == DefaultEOL {
 		switch summary.lastEOL {
 		case outputEOLCR:
 			eol = []byte{'\r'}

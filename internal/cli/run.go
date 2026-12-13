@@ -15,12 +15,13 @@ import (
 )
 
 type runner struct {
-	out           io.Writer
-	reporter      diagnosticReporter
-	code          int
-	utf8          bool
-	pathForm      pathOutputFormat
-	inputEncoding inputEncodingKind
+	out              io.Writer
+	reporter         diagnosticReporter
+	code             int
+	utf8             bool
+	pathForm         pathOutputFormat
+	inputEncoding    inputEncodingKind
+	allowUnsupported bool
 }
 
 type pathOutputFormat uint8
@@ -50,11 +51,10 @@ func usageFailure(reporter *diagnosticReporter, message string) int {
 }
 
 type fileResult struct {
-	original    []byte
-	output      []byte
-	state       fileState
-	unsupported bool
-	changes     []format.Change
+	original []byte
+	output   []byte
+	state    fileState
+	changes  []format.Change
 }
 
 // Run executes the command-line interface and returns the process exit code.
@@ -65,9 +65,10 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	list := flags.Bool("l", false, "list files that would change")
 	write := flags.Bool("w", false, "write formatted files")
 	check := flags.Bool("check", false, "check whether files are formatted")
+	allowUnsupported := flags.Bool("allow-unsupported", false, "report unsupported syntax without failing the command")
 	utf8Output := flags.Bool("utf8", false, "output UTF-8 with a BOM")
 	inputEncodingFlag := &optionFlag{value: "auto"}
-	flags.Var(inputEncodingFlag, "input-encoding", "input encoding (auto, cp932, or cp932-fallback)")
+	flags.Var(inputEncodingFlag, "input-encoding", "input encoding (auto, cp932, cp932-fallback, cp949, or cp949-fallback)")
 	allowFullwidthSpace := flags.Bool("allow-fullwidth-space", false, "treat fullwidth spaces as grammar whitespace")
 	rules := flags.Bool("rules", false, "list formatting rules")
 	selectRules := &optionFlag{}
@@ -76,7 +77,7 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags.Var(ignoreRules, "ignore", "exclude comma-separated rule IDs")
 	explain := flags.Bool("explain", false, "explain formatting changes")
 	eolStyle := &optionFlag{}
-	flags.Var(eolStyle, "eol", "line ending style (lf or crlf)")
+	flags.Var(eolStyle, "eol", "normalize line endings to lf or crlf (default: preserve)")
 	dialect := &optionFlag{value: "common"}
 	flags.Var(dialect, "dialect", "syntax dialect (common, emuera1824, or emee)")
 	stdinKind := &optionFlag{value: "erb"}
@@ -118,8 +119,8 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	if err != nil {
 		return usageFailure(&reporter, err.Error())
 	}
-	if (inputEncodingValue == inputEncodingCP932 || inputEncodingValue == inputEncodingCP932Fallback) && !*utf8Output {
-		return usageFailure(&reporter, "--input-encoding=cp932 or cp932-fallback requires --utf8")
+	if inputEncodingValue != inputEncodingAuto && !*utf8Output {
+		return usageFailure(&reporter, "--input-encoding="+inputEncodingFlag.value+" requires --utf8")
 	}
 	if continuationSeparator.set {
 		if err := validateContinuationSeparator(continuationSeparator.value); err != nil {
@@ -173,6 +174,7 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	if !strings.EqualFold(stdinKind.value, "erb") && !strings.EqualFold(stdinKind.value, "erh") {
 		return usageFailure(&reporter, "--stdin-kind must be erb or erh")
 	}
+	r := runner{out: out, reporter: reporter, utf8: *utf8Output, pathForm: pathOutputStyle, inputEncoding: inputEncodingValue, allowUnsupported: *allowUnsupported}
 	if len(paths) == 0 {
 		if pathStyle.set {
 			return usageFailure(&reporter, "--path-format requires file paths")
@@ -180,14 +182,13 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 		if *list || *write {
 			return usageFailure(&reporter, "stdin cannot be used with -l or -w")
 		}
-		return runStdin(in, out, reporter, parseKind(stdinKind.value), *check, *explain, *utf8Output, inputEncodingValue, ruleOptions)
+		return r.runStdin(in, parseKind(stdinKind.value), *check, *explain, ruleOptions)
 	}
 	if stdinKind.set {
 		return usageFailure(&reporter, "--stdin-kind is only valid when reading stdin")
 	}
 	discovery := discoverTargetsWithMetadata(paths)
 	targets, discoveryErrors := discovery.targets, discovery.errors
-	r := runner{out: out, reporter: reporter, utf8: *utf8Output, pathForm: pathOutputStyle, inputEncoding: inputEncodingValue}
 	for _, err := range discoveryErrors {
 		if discovery, ok := err.(discoveryError); ok {
 			r.reportError(discovery.path, discovery.err)
@@ -224,9 +225,6 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 		result, ok := r.process(target, ruleOptions)
 		if !ok {
 			continue
-		}
-		if result.unsupported {
-			r.code = 2
 		}
 		if bytes.Equal(result.original, result.output) {
 			if *explain && !r.explain(path, result.changes) {
@@ -267,101 +265,57 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	return r.code
 }
 
-func runStdin(in io.Reader, out io.Writer, reporter diagnosticReporter, kind format.Kind, check, explain, utf8Output bool, inputEncoding inputEncodingKind, options format.Options) int {
+func (r *runner) runStdin(in io.Reader, kind format.Kind, check, explain bool, options format.Options) int {
+	const path = "<stdin>"
 	data, err := io.ReadAll(in)
 	if err != nil {
-		_ = reporter.error("<stdin>", err)
-		return 2
+		r.reportError(path, err)
+		return r.code
 	}
-	doc, err := decodeSourceWithEncoding(data, inputEncoding)
-	if err != nil {
-		_ = reporter.error("<stdin>", err)
-		return 2
-	}
-	formatted := format.FormatWithOptions(doc.text, kind, options)
-	diagnostics := formatted.Diagnostics
-	unsupported := false
-	for _, diagnostic := range diagnostics {
-		if err := reporter.diagnostic("<stdin>", diagnostic); err != nil {
-			return 2
-		}
-		if diagnostic.Severity == format.Error {
-			return 2
-		}
-		if diagnostic.Severity == format.Unsupported {
-			unsupported = true
-		}
-	}
-	encoded, err := encodeOutput(doc, formatted.Output, utf8Output)
-	if err != nil {
-		_ = reporter.error("<stdin>", err)
-		return 2
+	result, ok := r.formatSource(path, data, kind, options)
+	if !ok || explain && !r.explain(path, result.changes) {
+		return r.code
 	}
 	if check {
-		if explain {
-			if err := reporter.changes("<stdin>", formatted.Changes); err != nil {
-				return 2
+		if !bytes.Equal(data, result.output) {
+			if _, err := fmt.Fprintln(r.out, path); err != nil {
+				r.reportError("<stdout>", err)
+			} else if r.code == 0 {
+				return 1
 			}
 		}
-		if bytes.Equal(data, encoded) {
-			if unsupported {
-				return 2
-			}
-			return 0
-		}
-		if _, err := fmt.Fprintln(out, "<stdin>"); err != nil {
-			_ = reporter.error("<stdout>", err)
-			return 2
-		}
-		if unsupported {
-			return 2
-		}
-		return 1
+	} else if _, err := io.Copy(r.out, bytes.NewReader(result.output)); err != nil {
+		r.reportError("<stdout>", err)
 	}
-	if explain {
-		if err := reporter.changes("<stdin>", formatted.Changes); err != nil {
-			return 2
-		}
-	}
-	if _, err := io.Copy(out, bytes.NewReader(encoded)); err != nil {
-		_ = reporter.error("<stdout>", err)
-		return 2
-	}
-	if unsupported {
-		return 2
-	}
-	return 0
+	return r.code
 }
 
 func (r *runner) process(target discoveredTarget, options format.Options) (fileResult, bool) {
-	path := target.path
-	result := fileResult{}
-	fatal := false
-	original, state, err := readSource(path, &target.state)
+	original, state, err := readSource(target.path, &target.state)
 	if err != nil {
-		r.reportError(path, err)
-		return result, false
+		r.reportError(target.path, err)
+		return fileResult{}, false
 	}
+	result, ok := r.formatSource(target.path, original, kindForPath(target.path), options)
 	result.state = state
-	result.original = original
+	return result, ok
+}
+
+func (r *runner) formatSource(path string, original []byte, kind format.Kind, options format.Options) (fileResult, bool) {
+	result := fileResult{original: original}
 	doc, err := decodeSourceWithEncoding(original, r.inputEncoding)
 	if err != nil {
 		r.reportError(path, err)
 		return result, false
 	}
-	kind := kindForPath(path)
 	formatted := format.FormatWithOptions(doc.text, kind, options)
-	diagnostics := formatted.Diagnostics
-	for _, diagnostic := range diagnostics {
-		if err := r.reporter.diagnostic(path, diagnostic); err != nil {
+	fatal := false
+	for _, diagnostic := range formatted.Diagnostics {
+		if err := r.reporter.diagnostic(path, diagnostic); err != nil || diagnostic.Severity == format.Error {
+			fatal = true
+		}
+		if diagnostic.Severity == format.Unsupported && !r.allowUnsupported {
 			r.code = 2
-			fatal = true
-		}
-		if diagnostic.Severity == format.Error {
-			fatal = true
-		}
-		if diagnostic.Severity == format.Unsupported {
-			result.unsupported = true
 		}
 	}
 	if fatal {
@@ -498,8 +452,12 @@ func parseInputEncoding(value string) (inputEncodingKind, error) {
 		return inputEncodingCP932, nil
 	case "cp932-fallback":
 		return inputEncodingCP932Fallback, nil
+	case "cp949":
+		return inputEncodingCP949, nil
+	case "cp949-fallback":
+		return inputEncodingCP949Fallback, nil
 	default:
-		return inputEncodingAuto, fmt.Errorf("--input-encoding must be auto, cp932, or cp932-fallback")
+		return inputEncodingAuto, fmt.Errorf("--input-encoding must be auto, cp932, cp932-fallback, cp949, or cp949-fallback")
 	}
 }
 

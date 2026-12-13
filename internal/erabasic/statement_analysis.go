@@ -397,7 +397,7 @@ func (a *StatementAnalysis) AssignmentLHS(src []byte) bool {
 	s := a.sourceSession(src)
 	tokens, err := s.LexRange(ExpressionSourceOriginal, 0, len(src), 0)
 	name, ok := VariableLHSFromTokens(tokens, err)
-	return ok && !ReservedInstruction(name) && !methodDialect(builtinMethodMasks[name], a.Dialect)
+	return ok && !ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], a.Dialect)
 }
 
 func CodeEndValue(src []byte, l Line, end int, allowFullwidthSpace bool, sessions ...*ExpressionSession) (int, bool) {
