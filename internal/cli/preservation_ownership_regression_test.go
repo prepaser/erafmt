@@ -85,9 +85,9 @@ func TestPreservationOraclePrintCommandOwnership(t *testing.T) {
 					records := preservedRecordsOptions(source, proof)
 					kind := records[len(records)-1].kind
 					if continued {
-						kind, _, _ = continuationLogicalFingerprint([]byte(body), dialect, fullwidth)
+						kind, _, _ = continuationLogicalFingerprint([]byte(body), dialect, fullwidth, nil)
 					}
-					if kind == "assignment" {
+					if kind == "assignment" || kind == "numeric-assignment" {
 						t.Fatalf("dialect=%d fullwidth=%v continued=%v command treated as assignment: %q", dialect, fullwidth, continued, body)
 					}
 					if dialect == format.EMEE {

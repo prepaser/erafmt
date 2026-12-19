@@ -5,6 +5,7 @@ import "github.com/prepaser/erafmt/internal/erabasic"
 func (p *formatter) scanSession(src []byte, start, end int) *erabasic.ExpressionSession {
 	s := erabasic.NewExpressionSessionWithSpace(src[start:end], p.AllowFullwidthSpace)
 	s.Dialect = p.Dialect
+	s.Scoped = p.Scoped
 	s.OnResource = func(offset int, message string) {
 		p.syntaxResource(start+offset, message)
 	}

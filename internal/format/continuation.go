@@ -218,7 +218,7 @@ func (p *formatter) continuationProxy(src []byte) *formatter {
 			AllowFullwidthSpace: p.AllowFullwidthSpace,
 			InContinuationProxy: true,
 			Optional:            p.Optional || p.conditional(),
-			FunctionContext:     p.continuationContext(),
+			FunctionContext:     p.FunctionContext,
 		},
 		rules: p.rules,
 		eol:   p.eol,
@@ -237,6 +237,7 @@ func continuationProxySyntax(p *formatter) {
 		return
 	}
 	if head[0] == '#' {
+		p.SharpStateUnknown = p.SharpStateUnknown || p.Optional
 		p.auditSharpDeclaration(0, head, p.Lines[0].Start+prefix, p.Optional, false, false)
 	}
 	switch head[0] {

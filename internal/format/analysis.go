@@ -6,6 +6,7 @@ import (
 
 func (p *formatter) semanticContext() *erabasic.SemanticContext {
 	context := &erabasic.SemanticContext{
+		Scoped:              p.Scoped,
 		Src:                 p.Src,
 		Dialect:             p.Dialect,
 		AllowFullwidthSpace: p.AllowFullwidthSpace,
@@ -54,8 +55,8 @@ func (p *formatter) labelAnalysis(head []byte, marker byte, start int) erabasic.
 	return erabasic.AnalyzeLabel(head, marker, start, p.newExpressionSession(head))
 }
 
-func (p *formatter) declarationInitializerSuspicious(line int, stringType bool, modifiers erabasic.DeclarationModifierSet, fieldsStart, fieldsEnd, initStart, initEnd int) bool {
-	result := p.semanticContext().DeclarationInitializerAnalysis(stringType, modifiers, fieldsStart, fieldsEnd, initStart, initEnd)
+func (p *formatter) declarationInitializerSuspicious(line int, stringType bool, modifiers erabasic.DeclarationModifierSet, fields []erabasic.SyntaxSpan, initStart, initEnd int) bool {
+	result := p.semanticContext().DeclarationInitializerAnalysis(stringType, modifiers, fields, initStart, initEnd)
 	if result.Issue == nil {
 		return false
 	}
@@ -158,20 +159,6 @@ func (p *formatter) auditSharpDeclaration(i int, head []byte, base int, optional
 	p.syncStructuralContext(ctx)
 }
 
-func (p *formatter) registerGlobalDeclaration(i, offset int, tokens []erabasic.ExprToken) bool {
-	ctx := p.structuralContext()
-	result := ctx.RegisterGlobalDeclaration(i, offset, tokens)
-	p.syncStructuralContext(ctx)
-	return result
-}
-
-func (p *formatter) registerPrivateDeclaration(i, offset int, name string) bool {
-	ctx := p.structuralContext()
-	result := ctx.RegisterPrivateDeclaration(i, offset, name)
-	p.syncStructuralContext(ctx)
-	return result
-}
-
 func (p *formatter) auditDollarLabel(i int, head []byte, base int, uncertain bool) {
 	ctx := p.structuralContext()
 	ctx.AuditDollarLabel(i, head, base, uncertain)
@@ -211,10 +198,6 @@ func (p *formatter) statementAnalysis() *erabasic.StatementAnalysis {
 
 func (p *formatter) returnHasCommaAssignment(start, end int) bool {
 	return p.statementAnalysis().ReturnHasCommaAssignment(start, end)
-}
-
-func (p *formatter) assignmentLHS(src []byte) bool {
-	return p.statementAnalysis().AssignmentLHS(src)
 }
 
 func (p *formatter) variableLHS(src []byte) (string, bool) {

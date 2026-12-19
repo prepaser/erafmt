@@ -619,6 +619,7 @@ func (p *FormAnalyzer) splitTopLevel(start, end int) []SyntaxSpan {
 	parent := p.SessionOrNew()
 	session := NewExpressionSessionWithSpace(p.Src, parent.AllowFullwidthSpace)
 	session.Dialect = parent.Dialect
+	session.Scoped = parent.Scoped
 	session.OnResource = func(offset int, message string) {
 		parent.resource(p.Base+offset, message)
 	}

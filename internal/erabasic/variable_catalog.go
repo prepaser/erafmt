@@ -102,7 +102,7 @@ func builtinVariableInfo(tokens []ExprToken) (BuiltinVariable, bool) {
 }
 
 func BuiltinVariableInfoForDialect(tokens []ExprToken, dialect Dialect) (BuiltinVariable, bool) {
-	if len(tokens) != 1 || tokens[0].Kind != ExprIdentifier {
+	if len(tokens) != 1 || tokens[0].Kind != ExprIdentifier || tokens[0].scoped {
 		return BuiltinVariable{}, false
 	}
 	return BuiltinVariableInfoByName(string(tokens[0].Text), dialect)
@@ -175,11 +175,46 @@ func BuiltinVariableIdentity(tokens []ExprToken, dialect Dialect) (string, bool)
 	if !known {
 		return "", false
 	}
-	if len(tokens) == 1 {
-		return name, true
-	}
-	if info.Rank == 0 || string(tokens[1].Text) != ":" {
+	if len(tokens) != 1 && !provenVariableIndexes(tokens, info.Rank, dialect) {
 		return "", false
+	}
+	return name, true
+}
+
+func (c *FunctionContext) AssignmentDestination(tokens []ExprToken, dialect Dialect, checkNumeric bool) (numeric, readOnly bool) {
+	if len(tokens) == 0 || tokens[0].scoped {
+		return false, false
+	}
+	if BuiltinVariableReadOnly(tokens, dialect) {
+		return false, true
+	}
+	return checkNumeric && c.numericAssignment(tokens, dialect), false
+}
+
+func (c *FunctionContext) numericAssignment(tokens []ExprToken, dialect Dialect) bool {
+	if containsExpressionMarker(tokens) {
+		return false
+	}
+	if info, ok := BuiltinVariableRoleInfo(tokens, dialect); ok {
+		return info.Value == KnownValueNumeric && !info.ReadOnly && (info.Rank < 2 || len(tokens) > 1)
+	}
+	if c.SharpStateUnknown || len(c.PrivateDeclarations) == 0 {
+		return false
+	}
+	name, exact := VariableSystemName(tokens)
+	decl := c.PrivateDeclarations[name]
+	if !exact || decl.Value != KnownValueNumeric {
+		return false
+	}
+	if len(tokens) == 1 {
+		return decl.Rank == 1
+	}
+	return VariableArgumentTokens(tokens) && provenVariableIndexes(tokens, decl.Rank, dialect)
+}
+
+func provenVariableIndexes(tokens []ExprToken, rank uint8, dialect Dialect) bool {
+	if rank == 0 || string(tokens[1].Text) != ":" {
+		return false
 	}
 	start, depth, indexes := 2, 0, 0
 	for i := 2; i <= len(tokens); i++ {
@@ -201,19 +236,16 @@ func BuiltinVariableIdentity(tokens []ExprToken, dialect Dialect) (string, bool)
 			continue
 		}
 		if start == i {
-			return "", false
+			return false
 		}
 		index := tokens[start:i]
 		if _, kind := DirectIntegerLiteral(index); kind != KnownValueNumeric && !builtinIndexExpressionProven(index, dialect) {
-			return "", false
+			return false
 		}
 		indexes++
 		start = i + 1
 	}
-	if indexes != int(info.Rank) {
-		return "", false
-	}
-	return name, true
+	return indexes == int(rank)
 }
 
 func builtinIndexExpressionProven(tokens []ExprToken, dialect Dialect) bool {

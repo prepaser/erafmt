@@ -30,13 +30,14 @@ const (
 )
 
 type ExprToken struct {
-	Kind        exprTokenKind
 	Text        []byte
+	Fingerprint []byte
 	Off         int
+	Kind        exprTokenKind
 	Binary      bool
 	CaseKeyword bool
+	scoped      bool
 	FormMode    FormMode
-	Fingerprint []byte
 }
 
 func expressionBodyEndWithSession(session *ExpressionSession, source ExpressionSourceID, src []byte, cacheStart int) (int, bool, error) {
@@ -135,17 +136,18 @@ func expressionBodyEndWithSession(session *ExpressionSession, source ExpressionS
 }
 
 func ExpressionExcludedWithSession(session *ExpressionSession, src []byte) bool {
-	excluded, _ := ExpressionExclusionWithSession(session, src)
-	return excluded
+	nested := NewExpressionSessionWithSpace(src, session != nil && session.AllowFullwidthSpace)
+	if session != nil {
+		nested.Scoped = session.Scoped
+		nested.Dialect = session.Dialect
+	}
+	_, excluded, err := expressionBodyEndWithSession(nested, ExpressionSourceOriginal, src, 0)
+	return excluded || deferredExpressionMarker(src, err)
 }
 
-func ExpressionExclusionWithSession(session *ExpressionSession, src []byte) (bool, error) {
-	nested := NewExpressionSessionWithSpace(src, session != nil && session.AllowFullwidthSpace)
-	_, excluded, err := expressionBodyEndWithSession(nested, ExpressionSourceOriginal, src, 0)
-	if e, ok := err.(*ExprError); ok && ExecutableMarker(src, e.Offset) && !MandatoryInlineMarker(src, e.Offset) {
-		return true, nil
-	}
-	return excluded, err
+func deferredExpressionMarker(src []byte, err error) bool {
+	e, ok := err.(*ExprError)
+	return ok && e.Offset >= 0 && ExecutableMarker(src, e.Offset) && !MandatoryInlineMarker(src, e.Offset)
 }
 
 func expressionIdentifierEnd(src []byte, start int) int {
@@ -189,7 +191,7 @@ func TrailingTriviaStartWithSession(session *ExpressionSession, src []byte) int 
 }
 
 func lexExpressionCore(session *ExpressionSession, source ExpressionSourceID, src []byte, base, rangeStart int) ([]ExprToken, error) {
-	tokens := make([]ExprToken, 0, 8)
+	tokens := make([]ExprToken, 0, min(16, len(src)))
 	var delimiters []byte
 	syntaxBytes := 0
 	checkedTokens := 0
@@ -295,7 +297,7 @@ func lexExpressionCore(session *ExpressionSession, source ExpressionSourceID, sr
 				}
 				i += n
 			}
-			tokens = append(tokens, ExprToken{Kind: ExprIdentifier, Text: src[start:i], Off: base + start})
+			tokens = append(tokens, ExprToken{Kind: ExprIdentifier, Text: src[start:i], Off: base + start, scoped: session.Scoped.shadows(src[start:i])})
 			continue
 		}
 		if isOperator(r) {

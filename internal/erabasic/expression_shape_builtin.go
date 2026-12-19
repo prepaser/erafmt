@@ -62,6 +62,9 @@ func adjacentExpressionOperands(tokens []ExprToken, dialect Dialect) error {
 
 func stringBuiltinPostfix(tokens []ExprToken, dialect Dialect) error {
 	for start := range tokens {
+		if start > 0 && string(tokens[start-1].Text) == ":" {
+			continue
+		}
 		end, qualified, indexed, known := knownBuiltinAtomEnd(tokens, start, dialect)
 		if !known || qualified || end <= start || end > len(tokens) {
 			continue
@@ -111,6 +114,9 @@ func knownBuiltinAtomValue(tokens []ExprToken, dialect Dialect) (KnownValueType,
 
 func expressionShapeIdentifiersKnown(tokens []ExprToken, dialect Dialect) bool {
 	for i, token := range tokens {
+		if token.scoped {
+			return false
+		}
 		if token.Kind != ExprIdentifier || IsCaseKeyword(token.Text) {
 			continue
 		}
@@ -131,7 +137,7 @@ func expressionShapeIdentifiersKnown(tokens []ExprToken, dialect Dialect) bool {
 // The bool result is true for a qualified non-local reference, which is a
 // known syntax error even though the qualifier itself is not a builtin name.
 func knownBuiltinAtomEnd(tokens []ExprToken, start int, dialect Dialect) (end int, qualified, indexed, known bool) {
-	if start < 0 || start >= len(tokens) || tokens[start].Kind != ExprIdentifier {
+	if start < 0 || start >= len(tokens) || tokens[start].Kind != ExprIdentifier || tokens[start].scoped {
 		return start + 1, false, false, false
 	}
 	name := string(tokens[start].Text)
@@ -159,19 +165,35 @@ func knownBuiltinAtomEnd(tokens []ExprToken, start int, dialect Dialect) (end in
 	if info.Rank == 0 && !info.Character || end >= len(tokens) || string(tokens[end].Text) != ":" {
 		return end, false, false, true
 	}
+	end, count, _ := builtinIndexEnd(tokens, end, dialect)
+	return end, false, count > 0, true
+}
+
+func builtinIndexEnd(tokens []ExprToken, end int, dialect Dialect) (next, count int, method bool) {
 	for end < len(tokens) && string(tokens[end].Text) == ":" {
-		if end+1 < len(tokens) && string(tokens[end+1].Text) == "(" {
-			close, matched := boundedExpressionMatchingParen(tokens, end+1)
-			if !matched || CommandMacroPossibleForDialect(tokens[end+1:close+1], dialect) || containsExpressionForm(tokens[end+1:close+1]) {
-				return end, false, false, true
+		if end+1 >= len(tokens) {
+			return end, 0, false
+		}
+		start := end + 1
+		next = start + 1
+		switch tokens[start].Kind {
+		case exprNumber, exprString:
+		case ExprIdentifier:
+			if close, ok := builtinMethodClose(tokens, start, dialect); ok {
+				next = close + 1
+				method = true
 			}
-			end = close + 1
-			continue
+		case exprSymbol:
+			close, ok := boundedExpressionMatchingParen(tokens, start)
+			if !ok || ExpressionNeedsDeferral(tokens[start:close+1], dialect) {
+				return end, 0, false
+			}
+			next = close + 1
+		default:
+			return end, 0, false
 		}
-		if end+1 >= len(tokens) || tokens[end+1].Kind != exprNumber && tokens[end+1].Kind != exprString {
-			return end, false, false, true
-		}
-		end += 2
+		end = next
+		count++
 	}
-	return end, false, true, true
+	return end, count, method
 }

@@ -17,6 +17,48 @@ func TestSyntaxAssignmentPreservesPlainPayload(t *testing.T) {
 	}
 }
 
+func TestNumericAssignmentSpacing(t *testing.T) {
+	separator := " "
+	options := Options{Select: []RuleID{BinarySpacing, CommaSpacing, AssignmentLeftSpacing, AssignmentRightSpacing}, ContinuationSeparator: &separator}
+	for _, tc := range []struct{ src, want string }{
+		{"A=DA:ABS(1):0+1", "A = DA:ABS(1):0 + 1"},
+		{"A=FLAG:B++ + FLAG:ABS(B)++", "A = FLAG:B++ + FLAG:ABS(B)++"},
+		{"LOCAL=10/(MYVAR:0-1)", "LOCAL = 10 / (MYVAR:0 - 1)"},
+		{"LOCAL=STRLENS(\";!;\")+1", "LOCAL = STRLENS(\";!;\") + 1"},
+		{"FLAG:0==1,2+3  ; note", "FLAG:0 == 1, 2 + 3  ; note"},
+		{"#DIM Grid,10,10\nGrid:(ARG:0):0=1+2", "#DIM Grid, 10, 10\nGrid:(ARG:0):0 = 1 + 2"},
+		{"{\n#DIM\nValue, 4\n}\n{\nValue:0=1+2\n}\n@G\nValue=1+2", "{\n#DIM\nValue, 4\n}\n{\nValue:0 = 1 + 2\n}\n@G\nValue = 1+2"},
+		{"#DIMS Text\nText=1+2\nLOCALS=1+2", "#DIMS Text\nText = 1+2\nLOCALS = 1+2"},
+		{"#DIM Value\n#DIMS Value=UNKNOWN\nValue=1+2", "#DIM Value\n#DIMS Value=UNKNOWN\nValue = 1+2"},
+		{"[IF TEST]\n#DIM Value\n[ENDIF]\nValue=1+2", "[IF TEST]\n#DIM Value\n[ENDIF]\nValue = 1+2"},
+	} {
+		r := FormatWithOptions([]byte("@F\n"+tc.src+"\n"), ERB, options)
+		if len(r.Diagnostics) != 0 || string(r.Output) != "@F\n"+tc.want+"\n" {
+			t.Errorf("source=%q output=%q diagnostics=%v", tc.src, r.Output, r.Diagnostics)
+		}
+	}
+}
+
+func TestScopedVariableAssignments(t *testing.T) {
+	separator := " "
+	for _, tc := range []struct {
+		sep       *string
+		src, want string
+	}{
+		{&separator, "A=hello   world\nVARS a = \"init\"\nA:0=10/2\n{\nVARS\nLOCAL\n}\n{\nLOCAL=1+2\n}\nB=1+2", "A = hello   world\nVARS a = \"init\"\nA:0 = 10/2\n{\nVARS\nLOCAL\n}\n{\nLOCAL = 1+2\n}\nB = 1 + 2"},
+		{nil, "A=10/2\nVARS [[SLOT]] = \"init\"\nA=hello   world\n@G\nA=1+2", "A = 10/2\nVARS [[SLOT]] = \"init\"\nA = hello   world\n@G\nA = 1 + 2"},
+		{nil, "VARS A = \"[[INIT]]\"\nB=A==\"foo\"\nVARI RESULTS = 1\nC=RESULTS+1\nPRINTFORML %A%", "VARS A = \"[[INIT]]\"\nB = A == \"foo\"\nVARI RESULTS = 1\nC = RESULTS + 1\nPRINTFORML %A%"},
+		{nil, "{\nVARS LOCA\n}\nLOCAL=10/2\nVARS ITEMPRICE\nITEMPRICE=raw   text", "{\nVARS LOCA\n}\nLOCAL = 10/2\nVARS ITEMPRICE\nITEMPRICE = raw   text"},
+		{nil, ";!;[SKIPSTART]\nVARS A\n;!;[SKIPEND]\nA=1+2", ";!;[SKIPSTART]\nVARS A\n;!;[SKIPEND]\nA = 1 + 2"},
+	} {
+		options := Options{Dialect: EMEE, ContinuationSeparator: tc.sep, Select: []RuleID{AssignmentLeftSpacing, AssignmentRightSpacing, BinarySpacing, TokenSpacing}}
+		r := FormatWithOptions([]byte("@F\n"+tc.src+"\n"), ERB, options)
+		if len(r.Diagnostics) != 0 || string(r.Output) != "@F\n"+tc.want+"\n" {
+			t.Errorf("source=%q output=%q diagnostics=%v", tc.src, r.Output, r.Diagnostics)
+		}
+	}
+}
+
 func TestSyntaxPrintVAndFormBoundaries(t *testing.T) {
 	input := []byte("@F\nPRINTV A+B,' raw  ,C+D\nPRINTFORM  raw { A+B }\nCALL F [ 1 ,2 ] ( 3 )\n")
 	result := FormatWithOptions(input, ERB, Options{Select: []RuleID{CommandSpacing, BinarySpacing, CommaSpacing, DelimiterSpacing, FormPadding}})

@@ -26,12 +26,6 @@ type DeclarationWordAnalysis struct {
 	BodyStart int
 }
 
-type declarationIdentifierAnalysis struct {
-	Valid  bool
-	Name   string
-	tokens []ExprToken
-}
-
 type declarationInitializerAnalysis struct{ Issue *declarationDiagnostic }
 type declarationObjectDefineAnalysis struct {
 	WordEnd   int
@@ -99,16 +93,6 @@ func AnalyzeDeclarationWord(head []byte, allowFullwidthSpace bool) DeclarationWo
 		}
 		result.BodyStart += size
 	}
-	return result
-}
-
-func AnalyzeDeclarationIdentifier(tokens []ExprToken) declarationIdentifierAnalysis {
-	result := declarationIdentifierAnalysis{tokens: tokens}
-	if len(tokens) != 1 || tokens[0].Kind != ExprIdentifier {
-		return result
-	}
-	result.Valid = true
-	result.Name = string(tokens[0].Text)
 	return result
 }
 
@@ -183,14 +167,13 @@ func (c *SemanticContext) DeclarationInitializerSize(spans []SyntaxSpan) (bool, 
 	return valid, value
 }
 
-func (c *SemanticContext) DeclarationInitializerAnalysis(stringType bool, modifiers DeclarationModifierSet, fieldsStart, fieldsEnd, initStart, initEnd int) declarationInitializerAnalysis {
+func (c *SemanticContext) DeclarationInitializerAnalysis(stringType bool, modifiers DeclarationModifierSet, dimensions []SyntaxSpan, initStart, initEnd int) declarationInitializerAnalysis {
 	if modifiers.Ref {
 		return declarationInitializerAnalysis{Issue: declarationWarning(initStart, "reference declaration cannot have an initializer")}
 	}
 	if modifiers.Chara {
 		return declarationInitializerAnalysis{Issue: declarationWarning(initStart, "CHARADATA declaration cannot have an initializer")}
 	}
-	dimensions := c.SplitTopLevel(c.Src, fieldsStart, fieldsEnd, ',')
 	if len(dimensions) > 1 && !c.DeclarationInitializerDimensionsKnown(dimensions[1:]) {
 		return declarationInitializerAnalysis{}
 	}
@@ -235,11 +218,8 @@ func (c *SemanticContext) DeclarationInitializerAnalysis(stringType bool, modifi
 	return declarationInitializerAnalysis{}
 }
 
-func (c *SemanticContext) DeclarationMacroNameSpan(span SyntaxSpan) bool {
-	left := TrimInputLeft(c.Src, span.Start, span.End, c.AllowFullwidthSpace)
-	right := TrimInputRight(c.Src, left, span.End, c.AllowFullwidthSpace)
-	tokens, err := c.LexSyntaxRange(left, right)
-	if err != nil || len(tokens) < 2 || tokens[0].Kind != ExprIdentifier {
+func (c *SemanticContext) DeclarationMacroName(tokens []ExprToken) bool {
+	if len(tokens) < 2 || tokens[0].Kind != ExprIdentifier {
 		return false
 	}
 	for _, token := range tokens {
@@ -255,15 +235,8 @@ func (c *SemanticContext) DeclarationMacroNameSpan(span SyntaxSpan) bool {
 	return !ok || !registeredDialect(mask, c.Dialect)
 }
 
-func (c *SemanticContext) DeclarationReservedName(start, end int) bool {
-	spans := c.SplitTopLevel(c.Src, start, end, ',')
-	if len(spans) == 0 {
-		return false
-	}
-	left := TrimInputLeft(c.Src, spans[0].Start, spans[0].End, c.AllowFullwidthSpace)
-	right := TrimInputRight(c.Src, left, spans[0].End, c.AllowFullwidthSpace)
-	tokens, err := c.LexSyntaxRange(left, right)
-	if err != nil || len(tokens) != 1 || tokens[0].Kind != ExprIdentifier || !bytes.Equal(tokens[0].Text, bytes.ToUpper(tokens[0].Text)) {
+func (c *SemanticContext) DeclarationReservedName(tokens []ExprToken) bool {
+	if len(tokens) != 1 || tokens[0].Kind != ExprIdentifier || !bytes.Equal(tokens[0].Text, bytes.ToUpper(tokens[0].Text)) {
 		return false
 	}
 	name := string(tokens[0].Text)
@@ -277,14 +250,8 @@ func (c *SemanticContext) DeclarationReservedName(start, end int) bool {
 	return ok && registeredDialect(mask, c.Dialect)
 }
 
-func (c *SemanticContext) PrivateDeclarationNameMacroPossible(spans []SyntaxSpan) bool {
-	if len(spans) == 0 {
-		return false
-	}
-	left := TrimInputLeft(c.Src, spans[0].Start, spans[0].End, c.AllowFullwidthSpace)
-	right := TrimInputRight(c.Src, left, spans[0].End, c.AllowFullwidthSpace)
-	tokens, err := c.LexSyntaxRange(left, right)
-	if err != nil || len(tokens) != 1 || tokens[0].Kind != ExprIdentifier {
+func PrivateDeclarationNameMacroPossible(tokens []ExprToken) bool {
+	if len(tokens) != 1 || tokens[0].Kind != ExprIdentifier {
 		return false
 	}
 	r, _ := utf8.DecodeRune(tokens[0].Text)
@@ -342,8 +309,7 @@ func (c *SemanticContext) DeclarationCharadataDimensionsProven(spans []SyntaxSpa
 	return third, count > 2
 }
 
-func (c *SemanticContext) DeclarationValuesProven(start, end, initializerStart, initializerEnd int, stringType bool, modifiers DeclarationModifierSet) bool {
-	fields := c.SplitTopLevel(c.Src, start, end, ',')
+func (c *SemanticContext) declarationValuesProven(fields []SyntaxSpan, initializerStart, initializerEnd int, stringType bool, modifiers DeclarationModifierSet) bool {
 	if len(fields) > 4 {
 		return false
 	}
@@ -413,14 +379,16 @@ func (c *SemanticContext) DeclarationLiteralZero(start, end int) bool {
 }
 
 type declarationDimensionAnalysis struct {
-	Issues       []declarationDiagnostic
-	ValuesProven bool
-	Reject       bool
+	Declaration Declaration
+	Issues      []declarationDiagnostic
+	Reject      bool
 }
 
-func (c *SemanticContext) DeclarationDimensionChecks(spans []SyntaxSpan, modifiersStart, start, end int, allowRefOmitted, expressionEnabled bool, kind declarationLanguageKind, modifiers DeclarationModifierSet, modifiersKnown bool, initializerStart, initializerEnd int, stringType bool) declarationDimensionAnalysis {
+func (c *SemanticContext) DeclarationDimensionChecks(spans []SyntaxSpan, modifiersStart int, allowRefOmitted bool, kind declarationLanguageKind, analysis DeclarationModifierAnalysis, initializerStart, initializerEnd int, stringType bool) declarationDimensionAnalysis {
+	start := spans[0].Start
+	modifiers, modifiersKnown := analysis.Set, analysis.Known
 	result := declarationDimensionAnalysis{}
-	if expressionEnabled && kind == declarationGlobal && modifiersKnown && modifiers.Chara {
+	if c.ParseExpressions && kind == declarationGlobal && modifiersKnown && modifiers.Chara {
 		if third, ok := c.DeclarationCharadataDimensionsProven(spans); ok {
 			result.Issues = append(result.Issues, declarationDiagnostic{Offset: third.Start, Severity: DeclarationDiagnosticWarning, Code: "suspicious_dimension", Message: "CHARADATA declarations support at most two dimensions; macro expansion may change its role"})
 			result.Reject = true
@@ -428,7 +396,7 @@ func (c *SemanticContext) DeclarationDimensionChecks(spans []SyntaxSpan, modifie
 		}
 	}
 	skipDirectValidation := declarationHasRefModifier(c.Src, modifiersStart, start, c.AllowFullwidthSpace) && !allowRefOmitted
-	if expressionEnabled && !skipDirectValidation {
+	if c.ParseExpressions && !skipDirectValidation {
 		total := int64(1)
 		dimensionCount := 0
 		capacityKnown := true
@@ -488,7 +456,7 @@ func (c *SemanticContext) DeclarationDimensionChecks(spans []SyntaxSpan, modifie
 	}
 	if c.hasOmittedDimension(spans) {
 		if !allowRefOmitted || len(spans)-1 > 3 {
-			if expressionEnabled && c.DeclarationOmittedDimensionProvenOrdinary(spans, modifiersStart, start) {
+			if c.ParseExpressions && c.DeclarationOmittedDimensionProvenOrdinary(spans, modifiersStart, start) {
 				for _, span := range spans[1:] {
 					left := TrimInputLeft(c.Src, span.Start, span.End, c.AllowFullwidthSpace)
 					right := TrimInputRight(c.Src, left, span.End, c.AllowFullwidthSpace)
@@ -513,7 +481,14 @@ func (c *SemanticContext) DeclarationDimensionChecks(spans []SyntaxSpan, modifie
 			}
 		}
 	}
-	result.ValuesProven = modifiersKnown && declarationModifierIssue(kind, modifiers) == "" && c.DeclarationValuesProven(start, end, initializerStart, initializerEnd, stringType, modifiers)
+	result.Declaration.Proven = modifiersKnown && analysis.Issue == "" && c.declarationValuesProven(spans, initializerStart, initializerEnd, stringType, modifiers)
+	if result.Declaration.Proven && kind == declarationLocal && !modifiers.IsConst && !modifiers.Ref {
+		result.Declaration.Rank = uint8(max(1, len(spans)-1))
+		result.Declaration.Value = KnownValueNumeric
+		if stringType {
+			result.Declaration.Value = KnownValueString
+		}
+	}
 	return result
 }
 

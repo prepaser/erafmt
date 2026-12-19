@@ -31,7 +31,7 @@ type StructuralContext struct {
 	Base                int
 	Conditional         bool
 	InContinuationProxy bool
-	PendingDeclaration  string
+	PendingDeclaration  PendingDeclaration
 	PendingLabel        string
 	LexRange            func(start, end int) ([]ExprToken, error)
 	NewSession          func(src []byte) *ExpressionSession

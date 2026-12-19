@@ -7,15 +7,16 @@ import (
 )
 
 func expressionEditsWithSession(session *erabasic.ExpressionSession, source erabasic.ExpressionSourceID, src []byte, cacheStart int, caseMode bool, rules ruleSet, verify bool) ([]edit, error) {
-	analysis, err := erabasic.AnalyzeExpressionWithSession(session, source, src, cacheStart, caseMode)
+	analysis, err := erabasic.AnalyzeExpressionWithSession(session, source, src, cacheStart, caseMode, erabasic.CheckTypes)
 	if err != nil {
 		return nil, err
 	}
-	if len(src) == 0 || analysis.Unsupported {
-		return nil, nil
-	}
+	return expressionEditsForAnalysis(session, source, src, cacheStart, caseMode, rules, verify, analysis)
+}
+
+func expressionEditsForAnalysis(session *erabasic.ExpressionSession, source erabasic.ExpressionSourceID, src []byte, cacheStart int, caseMode bool, rules ruleSet, verify bool, analysis erabasic.ExpressionAnalysis) ([]edit, error) {
 	start, end := analysis.Start, analysis.End
-	if start >= end {
+	if len(analysis.Tokens) == 0 {
 		return nil, nil
 	}
 	tokens := analysis.Tokens
@@ -62,13 +63,8 @@ func expressionEditsWithSession(session *erabasic.ExpressionSession, source erab
 		return edits, nil
 	}
 	formatted := applyEdits(src, edits)
-	session.SetSource(erabasic.ExpressionSourceFormatted, formatted)
 	formattedEnd := len(formatted) - (len(src) - end)
-	check, err := session.LexRange(erabasic.ExpressionSourceFormatted, start, formattedEnd, start)
-	if err != nil || !erabasic.SameExpressionTokens(tokens, check) {
-		if err == nil {
-			err = &erabasic.ExprError{Offset: start, Msg: "formatting changed expression tokens"}
-		}
+	if err := session.VerifyExpression(formatted, start, formattedEnd, tokens); err != nil {
 		return nil, err
 	}
 	return edits, nil

@@ -5,7 +5,7 @@ import (
 )
 
 func (p *formatter) continuationSemanticContext() *erabasic.SemanticContext {
-	return &erabasic.SemanticContext{Src: p.Src, Dialect: p.Dialect, AllowFullwidthSpace: p.AllowFullwidthSpace, ParseExpressions: p.expressionParseEnabled(), Session: p.SyntaxSession, Base: p.SyntaxBase, OnResource: p.syntaxResource}
+	return &erabasic.SemanticContext{Scoped: p.Scoped, Src: p.Src, Dialect: p.Dialect, AllowFullwidthSpace: p.AllowFullwidthSpace, ParseExpressions: p.expressionParseEnabled(), Session: p.SyntaxSession, Base: p.SyntaxBase, OnResource: p.syntaxResource}
 }
 
 func (p *formatter) continuationNilPhysicalHead(input *erabasic.ContinuationInput) (head []byte, optional, marked bool) {
@@ -35,12 +35,6 @@ func continuationLabelStateCommittedFor(p *formatter, src []byte) bool {
 
 func continuationDeclarationCommittedFor(p *formatter, src []byte) bool {
 	return erabasic.ContinuationDeclarationCommitted(p.Dialect, p.AllowFullwidthSpace, p.Optional, p.conditional(), p.SharpStateUnknown, len(p.Opaque) != 0 && p.Opaque[0], continuationWarningOnly(p), src)
-}
-
-func (p *formatter) continuationContext() erabasic.FunctionContext {
-	ctx := p.FunctionContext
-	ctx.SharpStateUnknown = ctx.SharpStateUnknown || p.Optional || p.conditional()
-	return ctx
 }
 
 func (p *formatter) commitContinuationContext(proof continuationProof) {

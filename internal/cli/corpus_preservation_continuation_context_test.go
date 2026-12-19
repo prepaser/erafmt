@@ -8,7 +8,7 @@ import (
 )
 
 func continuationBoundaryContextFingerprint(rows []checkedLine, separator, kind string, logical []byte, dialect format.Dialect, allowFullwidth bool) ([]byte, bool) {
-	logicalKind, _, exact := continuationLogicalFingerprint(logical, dialect, allowFullwidth)
+	logicalKind, _, exact := continuationLogicalFingerprint(logical, dialect, allowFullwidth, nil)
 	if exact {
 		return nil, false
 	}
@@ -193,7 +193,7 @@ func continuationNulBoundary(src []byte, kind string, dialect format.Dialect, al
 	word, end := firstWord(head)
 	if end == 0 {
 		switch kind {
-		case "assignment", "expression", "increment", "print-v":
+		case "assignment", "numeric-assignment", "expression", "increment", "print-v":
 			if boundary := corpusExpressionNulBoundaryMode(head, kind == "print-v", allowFullwidth); boundary >= 0 {
 				return len(src) - len(head) + boundary
 			}
@@ -272,8 +272,7 @@ func continuationRowHasNumericIdentifierBoundary(head []byte, rows []checkedLine
 }
 
 func continuationRowHasProtectedPayload(head []byte) bool {
-	markers, _ := stripMarkers(head)
-	return len(markers) != 0 || bytes.Contains(head, []byte("[[")) || bytes.Contains(head, []byte(";!;")) || bytes.Contains(head, []byte(";#;")) || bytes.IndexByte(head, 0) >= 0 || incrementCommentStart(head) < len(head) || strings.ContainsAny(string(head), "'\"`")
+	return bytes.HasPrefix(head, []byte(";^;")) || bytes.Contains(head, []byte("[[")) || bytes.Contains(head, []byte(";!;")) || bytes.Contains(head, []byte(";#;")) || bytes.IndexByte(head, 0) >= 0 || incrementCommentStart(head) < len(head) || strings.ContainsAny(string(head), "'\"`")
 }
 
 func continuationKindHasForm(kind string) bool {

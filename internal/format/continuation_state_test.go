@@ -16,7 +16,7 @@ func TestContinuationProxyKeepsParentNames(t *testing.T) {
 				Kind:            erabasic.ERB,
 				Base:            1,
 				State:           erabasic.State{Declarations: true},
-				FunctionContext: erabasic.FunctionContext{PrivateDeclarations: map[string]bool{"UserOld": true}, DollarLabels: map[string]bool{"LabelOld": true}},
+				FunctionContext: erabasic.FunctionContext{PrivateDeclarations: map[string]erabasic.Declaration{"UserOld": {Value: erabasic.KnownValueNumeric, Rank: 1, Proven: true}}, DollarLabels: map[string]bool{"LabelOld": true}},
 			},
 			rules: ruleSet{CommaSpacing: true, LabelMarkerSpacing: true},
 		}

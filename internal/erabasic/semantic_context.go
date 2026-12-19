@@ -1,6 +1,7 @@
 package erabasic
 
 type SemanticContext struct {
+	Scoped              ScopedVariables
 	Src                 []byte
 	Dialect             Dialect
 	AllowFullwidthSpace bool
@@ -22,6 +23,7 @@ func (p *SemanticContext) ExpressionSessionFor(start, end int) (*ExpressionSessi
 	session := NewExpressionSessionWithSpace(p.Src[start:end], p.AllowFullwidthSpace)
 	session.BuiltinTypes = true
 	session.Dialect = p.Dialect
+	session.Scoped = p.Scoped
 	resource := p.OnAbsoluteResource
 	if resource == nil {
 		resource = p.OnResource
@@ -76,6 +78,7 @@ func (p *SemanticContext) newSourceSession(src []byte) *ExpressionSession {
 	session := NewExpressionSessionWithSpace(src, p.AllowFullwidthSpace)
 	session.BuiltinTypes = true
 	session.Dialect = p.Dialect
+	session.Scoped = p.Scoped
 	if p.OnResource != nil {
 		session.OnResource = p.OnResource
 	}

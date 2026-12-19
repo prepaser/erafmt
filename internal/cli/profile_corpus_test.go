@@ -21,50 +21,27 @@ func TestInputProfileRepresentatives(t *testing.T) {
 	if os.Getenv("ERAFMT_PROFILE_RECEIPT") == "" {
 		t.Skip("set ERAFMT_PROFILE_RECEIPT to audit representative input/output profiles")
 	}
-	dialect, err := corpusDialect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputEncoding, inputEncodingName, err := corpusInputEncoding()
-	if err != nil {
-		t.Fatal(err)
-	}
-	allowFullwidthSpace, err := corpusAllowFullwidthSpace()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var continuationSeparator *string
-	if value, ok := os.LookupEnv("ERAFMT_CORPUS_CONTINUATION_SEPARATOR"); ok {
-		if err := validateContinuationSeparator(value); err != nil {
-			t.Fatal(err)
-		}
-		continuationSeparator = &value
-	}
+	base, inputEncoding, inputEncodingName := corpusOptions(t)
 	paths, errs := discoverTargets([]string{root})
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	output := os.Getenv("ERAFMT_PROFILE_RECEIPT")
-	protected := paths
-	if output != "" {
-		protected, err = configuredCorpusTargets(protected)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := rejectCorpusArtifactOverlap("profile receipt", output, protected); err != nil {
-			t.Fatal(err)
-		}
+	protected, err := configuredCorpusTargets(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectCorpusArtifactOverlap("profile receipt", output, protected); err != nil {
+		t.Fatal(err)
 	}
 	if len(paths) == 0 {
 		writeProfileReceipt(t, []struct{}{}, protected)
 		t.Fatal("profile audit found no ERB or ERH target files")
 	}
 	type sample struct {
-		path            string
-		data            []byte
-		want            []byte
-		diagnosticClass string
-		changed         bool
+		path string
+		data []byte
+		want []byte
 	}
 	type encodingErrorSample struct {
 		path, category, decodeError string
@@ -94,7 +71,7 @@ func TestInputProfileRepresentatives(t *testing.T) {
 	var receipts []receipt
 	encodingErrors := make(map[string]encodingErrorSample)
 	for _, selectNone := range []bool{true, false} {
-		options := format.Options{Dialect: dialect, AllowFullwidthSpace: allowFullwidthSpace, ContinuationSeparator: continuationSeparator}
+		options := base
 		if selectNone {
 			options.Select = []format.RuleID{}
 		}
@@ -120,7 +97,7 @@ func TestInputProfileRepresentatives(t *testing.T) {
 			}
 			result := format.FormatWithOptions(doc.text, kindForPath(target.path), options)
 			status, diagnosticClass := profileDiagnosticClass(result.Diagnostics)
-			want := append([]byte(nil), data...)
+			want := data
 			changed := false
 			if status != "fatal" {
 				encoded, encodeErr := encodeOutput(doc, result.Output, true)
@@ -132,7 +109,7 @@ func TestInputProfileRepresentatives(t *testing.T) {
 			}
 			key := profileKey{encoding: doc.encoding, bom: len(doc.bom) != 0, status: status, diagnosticClass: diagnosticClass, changed: changed}
 			if _, ok := samples[key]; !ok {
-				samples[key] = sample{path: target.path, data: data, want: want, diagnosticClass: diagnosticClass, changed: changed}
+				samples[key] = sample{path: target.path, data: data, want: want}
 			}
 		}
 		keys := make([]profileKey, 0, len(samples))
@@ -156,67 +133,12 @@ func TestInputProfileRepresentatives(t *testing.T) {
 		})
 		for _, key := range keys {
 			tc := samples[key]
-			path := filepath.Join(t.TempDir(), filepath.Base(tc.path))
-			if err := os.WriteFile(path, tc.data, 0o640); err != nil {
-				t.Fatal(err)
-			}
-			args := []string{"--input-encoding=" + inputEncodingName, "--utf8", "--dialect=" + reportDialect(dialect), "--diagnostic-format=json"}
-			if selectNone {
-				args = append(args, "--select=none")
-			}
-			if continuationSeparator != nil {
-				args = append(args, "--continuation-separator="+*continuationSeparator)
-			}
-			if allowFullwidthSpace {
-				args = append(args, "--allow-fullwidth-space")
-			}
-			args = append(args, "-w", path)
-			var out, diagnostics bytes.Buffer
-			first := Run(args, bytes.NewReader(nil), &out, &diagnostics)
-			firstStatus, firstClass := profileCLIStatus(t, diagnostics.Bytes())
-			wantCode := 0
-			if key.status != "complete" {
-				wantCode = 2
-			}
-			if first != wantCode || firstStatus != key.status {
-				t.Fatalf("%s/%t status=%s want=%s", encodingName(key.encoding), key.bom, firstStatus, key.status)
-			}
-			if firstClass != tc.diagnosticClass {
-				t.Fatalf("%s/%t/%s diagnostic class=%s want=%s", encodingName(key.encoding), key.bom, key.status, firstClass, tc.diagnosticClass)
-			}
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(got, tc.want) {
-				t.Fatalf("%s/%t/%s output bytes differ from the selected profile", encodingName(key.encoding), key.bom, key.status)
-			}
-			if key.status == "fatal" {
-				if first != 2 {
-					t.Fatalf("%s/%t/%s fatal output: code=%d output=%x diagnostics=%q", encodingName(key.encoding), key.bom, key.status, first, got, diagnostics.String())
+			passes := verifyProfileWrites(t, tc.path, tc.data, tc.want, options, inputEncodingName, key.status, key.diagnosticClass)
+			if key.status != "fatal" {
+				decoded, err := decodeSource(tc.want)
+				if err != nil || decoded.encoding != encodingUTF8 || !bytes.Equal(decoded.bom, []byte{0xef, 0xbb, 0xbf}) {
+					t.Fatalf("%s expected UTF-8 with BOM: %v", tc.path, err)
 				}
-			} else {
-				decoded, decodeErr := decodeSource(got)
-				if decodeErr != nil || decoded.encoding != encodingUTF8 || !bytes.Equal(decoded.bom, []byte{0xef, 0xbb, 0xbf}) {
-					t.Fatalf("%s/%t/%s output profile: decode=%v doc=%#v", encodingName(key.encoding), key.bom, key.status, decodeErr, decoded)
-				}
-			}
-			if tc.changed != !bytes.Equal(got, tc.data) {
-				t.Fatalf("%s/%t/%s changed=%t want=%t", encodingName(key.encoding), key.bom, key.status, !bytes.Equal(got, tc.data), tc.changed)
-			}
-			out.Reset()
-			diagnostics.Reset()
-			second := Run(args, bytes.NewReader(nil), &out, &diagnostics)
-			secondStatus, secondClass := profileCLIStatus(t, diagnostics.Bytes())
-			if secondStatus != firstStatus {
-				t.Fatalf("%s/%t status changed: %s to %s", encodingName(key.encoding), key.bom, firstStatus, secondStatus)
-			}
-			if secondClass != firstClass {
-				t.Fatalf("%s/%t/%s diagnostic class changed: %s to %s", encodingName(key.encoding), key.bom, key.status, firstClass, secondClass)
-			}
-			again, err := os.ReadFile(path)
-			if second != first || err != nil || !bytes.Equal(got, again) {
-				t.Fatalf("%s/%t/%s output is not stable: %v", encodingName(key.encoding), key.bom, key.status, err)
 			}
 			sourceAfter, err := os.ReadFile(tc.path)
 			if err != nil || !bytes.Equal(sourceAfter, tc.data) {
@@ -231,11 +153,11 @@ func TestInputProfileRepresentatives(t *testing.T) {
 				t.Fatal(err)
 			}
 			receipts = append(receipts, receipt{
-				Dialect: reportDialect(dialect), Input: inputEncodingName, Encoding: encodingName(key.encoding), Status: key.status, DiagnosticClass: tc.diagnosticClass,
+				Dialect: reportDialect(base.Dialect), Input: inputEncodingName, Encoding: encodingName(key.encoding), Status: key.status, DiagnosticClass: key.diagnosticClass,
 				RelativePath: relativePath, RelativePathBytes: jsonPathBytes(relativePath), Output: output,
-				FirstDiagnosticClass: firstClass, SecondDiagnosticClass: secondClass, BOM: key.bom, SelectNone: selectNone,
-				AllowFullwidthSpace: allowFullwidthSpace, ContinuationSeparator: continuationSeparator,
-				Changed: tc.changed, FirstCode: first, SecondCode: second, Stable: true,
+				FirstDiagnosticClass: passes[0].class, SecondDiagnosticClass: passes[1].class, BOM: key.bom, SelectNone: selectNone,
+				AllowFullwidthSpace: base.AllowFullwidthSpace, ContinuationSeparator: base.ContinuationSeparator,
+				Changed: key.changed, FirstCode: passes[0].code, SecondCode: passes[1].code, Stable: true,
 			})
 		}
 	}
@@ -250,14 +172,7 @@ func TestInputProfileRepresentatives(t *testing.T) {
 		if err := os.WriteFile(path, tc.data, 0o640); err != nil {
 			t.Fatal(err)
 		}
-		args := []string{"--input-encoding=" + inputEncodingName, "--utf8", "--dialect=" + reportDialect(dialect), "--diagnostic-format=json"}
-		if continuationSeparator != nil {
-			args = append(args, "--continuation-separator="+*continuationSeparator)
-		}
-		if allowFullwidthSpace {
-			args = append(args, "--allow-fullwidth-space")
-		}
-		args = append(args, "-w", path)
+		args := profileWriteArgs(base, inputEncodingName, path)
 		firstCode, firstEvent, firstBytes := runEncodingError(t, args, path, tc.data)
 		secondCode, secondEvent, secondBytes := runEncodingError(t, args, path, tc.data)
 		if firstCode != 2 || secondCode != 2 || firstEvent.Severity != "error" || firstEvent.Code != "io" || secondEvent.Severity != "error" || secondEvent.Code != "io" {
@@ -272,10 +187,10 @@ func TestInputProfileRepresentatives(t *testing.T) {
 			t.Fatal(err)
 		}
 		receipts = append(receipts, receipt{
-			Dialect: reportDialect(dialect), Input: inputEncodingName, Encoding: "unknown", Status: "encoding-error", DiagnosticClass: "error",
+			Dialect: reportDialect(base.Dialect), Input: inputEncodingName, Encoding: "unknown", Status: "encoding-error", DiagnosticClass: "error",
 			RelativePath: relativePath, RelativePathBytes: jsonPathBytes(relativePath), Output: "unchanged-encoding-error",
 			FirstDiagnosticClass: "error", SecondDiagnosticClass: "error", BOM: inputHasBOM(tc.data), SelectNone: false,
-			AllowFullwidthSpace: allowFullwidthSpace, ContinuationSeparator: continuationSeparator,
+			AllowFullwidthSpace: base.AllowFullwidthSpace, ContinuationSeparator: base.ContinuationSeparator,
 			Changed: false, FailureCategory: tc.category, DecodeError: tc.decodeError, FirstCode: firstCode, SecondCode: secondCode,
 			Stable: bytes.Equal(firstBytes, secondBytes),
 		})

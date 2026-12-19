@@ -4,11 +4,11 @@ A standalone Go formatter for EraBasic `.ERB` and `.ERH` source files.
 
 ## Features
 
-- 37 selectable rules for indentation, expression and FORM spacing, declarations, comments, and file layout.
+- Selectable rules for indentation, expression and FORM spacing, declarations, comments, and file layout.
 - Common, Emuera 1.824, and EMEE dialects with conservative syntax recognition.
-- Preserves game text, data payloads, macros, and unresolved syntax; reports incomplete formatting.
+- Preserves literal text, data payloads, macros, and unresolved syntax. Reports incomplete formatting.
 - Preserves UTF-8/UTF-16 encoding, BOMs, and existing line endings by default. Supports CP932 and CP949 input with UTF-8 output.
-- Formats files or stdin, checks directories, lists changes, and rewrites supported files in place.
+- Formats files or stdin, checks directories, lists changes, and rewrites files in place.
 - Text or JSON diagnostics, rule explanations, and text/NUL/JSON path lists for scripts and CI.
 
 ## Quick Start
@@ -26,6 +26,8 @@ Preview one file, check a directory, or apply formatting:
 ./erafmt --check scripts/
 ./erafmt -w scripts/
 ```
+
+By default, `-w` can save partial formatting. Use `-w --skip-unsupported` to leave files with unsupported diagnostics untouched, including their encoding.
 
 With no path, erafmt reads ERB from stdin and writes formatted source to stdout. Use `--stdin-kind=erh` for header files. `--check` exits with `1` for formatting differences and `2` for errors or unsupported syntax. Use `--allow-unsupported` to keep diagnostics while checking only the formatting differences. Use `--eol=lf` or `--eol=crlf` to normalize line endings.
 

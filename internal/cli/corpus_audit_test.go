@@ -20,18 +20,7 @@ func TestCorpus(t *testing.T) {
 	if root == "" {
 		t.Skip("set ERAFMT_CORPUS to audit a local game collection without writes")
 	}
-	dialect, err := corpusDialect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputEncoding, inputEncodingName, err := corpusInputEncoding()
-	if err != nil {
-		t.Fatal(err)
-	}
-	allowFullwidthSpace, err := corpusAllowFullwidthSpace()
-	if err != nil {
-		t.Fatal(err)
-	}
+	options, inputEncoding, inputEncodingName := corpusOptions(t)
 	paths, errors := discoverTargets([]string{root})
 	if len(errors) != 0 {
 		t.Fatal(errors)
@@ -42,6 +31,7 @@ func TestCorpus(t *testing.T) {
 	output := os.Getenv("ERAFMT_CORPUS_REPORT")
 	protected := paths
 	if output != "" {
+		var err error
 		protected, err = configuredCorpusTargets(protected)
 		if err != nil {
 			t.Fatal(err)
@@ -49,13 +39,6 @@ func TestCorpus(t *testing.T) {
 		if err := rejectCorpusArtifactOverlap("corpus report", output, protected); err != nil {
 			t.Fatal(err)
 		}
-	}
-	var continuationSeparator *string
-	if value, ok := os.LookupEnv("ERAFMT_CORPUS_CONTINUATION_SEPARATOR"); ok {
-		if err := validateContinuationSeparator(value); err != nil {
-			t.Fatal(err)
-		}
-		continuationSeparator = &value
 	}
 	report := struct {
 		Root                                                      string
@@ -73,17 +56,12 @@ func TestCorpus(t *testing.T) {
 		DiagnosticCategoryOccurrencesOmitted int
 		Corrections                          map[format.RuleID]int
 		Samples                              []string
-	}{Root: root, RootBytes: jsonPathBytes(root), Started: time.Now().UTC().Format(time.RFC3339), Dialect: reportDialect(dialect), InputEncoding: inputEncodingName, OutputEncoding: corpusOutputEncoding(inputEncoding), AllowFullwidthSpace: allowFullwidthSpace, EffectiveOptions: struct {
+	}{Root: root, RootBytes: jsonPathBytes(root), Started: time.Now().UTC().Format(time.RFC3339), Dialect: reportDialect(options.Dialect), InputEncoding: inputEncodingName, OutputEncoding: corpusOutputEncoding(inputEncoding), AllowFullwidthSpace: options.AllowFullwidthSpace, EffectiveOptions: struct {
 		ContinuationSeparator *string
-	}{ContinuationSeparator: continuationSeparator}, Diagnostics: make(map[string]int), Corrections: make(map[format.RuleID]int)}
+	}{ContinuationSeparator: options.ContinuationSeparator}, Diagnostics: make(map[string]int), Corrections: make(map[format.RuleID]int)}
 	gameCounts := make(map[string]*corpusCounts)
 	diagnosticGroups := corpusDiagnosticAccumulator{}
-	options := format.Options{Dialect: dialect, AllowFullwidthSpace: allowFullwidthSpace}
-	preservationOptions := sourcePreservationOptions{dialect: dialect, allowFullwidthSpace: allowFullwidthSpace}
-	if continuationSeparator != nil {
-		options.ContinuationSeparator = continuationSeparator
-		preservationOptions.continuationSeparator = continuationSeparator
-	}
+	preservationOptions := preservationOptionsFor(options)
 	for i, target := range paths {
 		path := target.path
 		rel, _ := filepath.Rel(root, path)

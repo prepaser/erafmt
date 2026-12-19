@@ -13,4 +13,4 @@ func Rules() []Rule
 
 The core leaves `src` unchanged. `Result.Output` can share its backing array when no edit is applied, including preserved input. Callers that need an independently mutable result should clone the output. Input and option data must remain unchanged during a call.
 
-See the [rule catalog](rules.md) for the stable 37-rule IDs and ownership order.
+See the [rule catalog](rules.md) for stable rule IDs and examples.

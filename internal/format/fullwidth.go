@@ -30,6 +30,7 @@ func (p *formatter) newExpressionSession(src []byte) *erabasic.ExpressionSession
 	session := erabasic.NewExpressionSessionWithSpace(src, p.AllowFullwidthSpace)
 	session.BuiltinTypes = true
 	session.Dialect = p.Dialect
+	session.Scoped = p.Scoped
 	session.OnResource = p.syntaxResource
 	return session
 }

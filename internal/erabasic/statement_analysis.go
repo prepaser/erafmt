@@ -76,33 +76,6 @@ func (a *StatementAnalysis) split(start, end int, separator byte) []SyntaxSpan {
 	return spans
 }
 
-type ordinaryExpressionResult struct {
-	Valid bool
-	Err   error
-}
-
-func (a *StatementAnalysis) OrdinaryExpressionProof(start, end int, caseMode bool) ordinaryExpressionResult {
-	if !a.ExpressionEnabled || start > end || end > len(a.Source) {
-		return ordinaryExpressionResult{Valid: true}
-	}
-	session, offset := a.expressionSession(start, end)
-	bodyEnd, unsupported, err := expressionBodyEndWithSession(session, ExpressionSourceOriginal, a.Source[start:end], offset)
-	if err != nil || unsupported {
-		return ordinaryExpressionResult{Valid: true}
-	}
-	tokens, err := session.LexRange(ExpressionSourceOriginal, offset, offset+bodyEnd, 0)
-	if err != nil {
-		return ordinaryExpressionResult{Valid: true}
-	}
-	if syntaxExpressionEndsWithHash(tokens) {
-		if !ExpressionNeedsDeferral(tokens, a.Dialect) {
-			return ordinaryExpressionResult{Err: expressionShapeError(tokens[len(tokens)-1], "expression has an invalid operator")}
-		}
-		return ordinaryExpressionResult{}
-	}
-	return ordinaryExpressionResult{Valid: true, Err: ProvenExpressionShape(tokens, a.Dialect, caseMode)}
-}
-
 type returnModeAnalysis struct{ Issue *statementIssue }
 
 func (a *StatementAnalysis) ReturnMode(head []byte, base int, command string, wordEnd int) returnModeAnalysis {
@@ -396,8 +369,23 @@ func (a *StatementAnalysis) AssignmentLHS(src []byte) bool {
 	src = TrimInput(src, a.AllowFullwidthSpace)
 	s := a.sourceSession(src)
 	tokens, err := s.LexRange(ExpressionSourceOriginal, 0, len(src), 0)
+	return assignmentTarget(tokens, err, a.Dialect)
+}
+
+func (s *ExpressionSession) Assignment() (AssignmentOp, bool) {
+	head := s.Sources[ExpressionSourceOriginal]
+	start, op, ok := AssignmentBoundary(head, s)
+	if !ok {
+		return op, false
+	}
+	end := TrimInputRight(head, 0, start, s.AllowFullwidthSpace)
+	tokens, err := s.lexRange(ExpressionSourceOriginal, 0, end)
+	return op, assignmentTarget(tokens, err, s.Dialect)
+}
+
+func assignmentTarget(tokens []ExprToken, err error, dialect Dialect) bool {
 	name, ok := VariableLHSFromTokens(tokens, err)
-	return ok && !ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], a.Dialect)
+	return ok && !ReservedInstruction(name) && !registeredDialect(builtinMethodMasks[name], dialect)
 }
 
 func CodeEndValue(src []byte, l Line, end int, allowFullwidthSpace bool, sessions ...*ExpressionSession) (int, bool) {

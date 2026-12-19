@@ -47,7 +47,7 @@ func TestContinuationNumericSeparatorBoundaryRetainsProtectedRows(t *testing.T) 
 	separator := "A"
 	rowsA := checkedLines([]byte("PRINTV 0\n 0\nA000\n"))
 	rowsB := checkedLines([]byte("PRINTV 0\n 0\nA000\n"))
-	if bytes.Equal(continuationFingerprint(rowsA, separator, format.CommonDialect, false), continuationFingerprint(rowsB, "B", format.CommonDialect, false)) {
+	if bytes.Equal(continuationFingerprint(rowsA, separator, format.CommonDialect, false, &corpusDeclarations{}), continuationFingerprint(rowsB, "B", format.CommonDialect, false, &corpusDeclarations{})) {
 		t.Fatal("continuation separator bytes were omitted from the boundary fingerprint")
 	}
 }
@@ -83,7 +83,7 @@ func TestContinuationZeroEndProvenAssignmentAndIncrementRoutes(t *testing.T) {
 	}
 
 	for _, head := range []string{"++ (A)", "+ + A", "++ A+1", "++ UNKNOWN?"} {
-		kind, _, exact := continuationLogicalFingerprint([]byte(head), format.EMEE, true)
+		kind, _, exact := continuationLogicalFingerprint([]byte(head), format.EMEE, true, nil)
 		if kind != "unknown" || !exact {
 			t.Fatalf("malformed increment was trusted: head=%q kind=%q exact=%v", head, kind, exact)
 		}

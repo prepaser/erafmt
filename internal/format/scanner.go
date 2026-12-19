@@ -55,6 +55,9 @@ func (p *formatter) scanFunction(statement erabasic.ScanStatement) bool {
 	l := p.Lines[first]
 	ctx := p.scanContext()
 	ctx.Structural = p.structuralContext()
+	if p.Kind == erabasic.ERB && p.expressionParseEnabled() {
+		p.CollectScopedVariables(last + 1)
+	}
 	p.SyntaxSession = p.newExpressionSession(head)
 	p.SyntaxBase = l.Start + prefix
 	analysis := ctx.FunctionBoundary(first, l.Start+prefix, head, p.SyntaxSession)

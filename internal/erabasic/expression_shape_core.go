@@ -3,13 +3,13 @@ package erabasic
 // ProvenExpressionShape checks only grammar errors that are decidable from
 // exact builtin names. Unknown identifiers and macro-capable fields defer.
 func ProvenExpressionShape(tokens []ExprToken, dialect Dialect, caseMode bool) error {
-	if len(tokens) == 0 || containsExpressionMarker(tokens) {
+	if len(tokens) == 0 || containsExpressionMarker(tokens) || containsScopedVariable(tokens) {
 		return nil
 	}
 	if err := provenClosedOperandOperators(tokens, dialect); err != nil {
 		return err
 	}
-	if err := provenQualifiedBuiltinReference(tokens, dialect); err != nil {
+	if err := provenBuiltinReferences(tokens, dialect); err != nil {
 		return err
 	}
 	if err := provenClosedOperandAdjacency(tokens, dialect); err != nil {
@@ -55,6 +55,9 @@ func provenClosedOperandOperators(tokens []ExprToken, dialect Dialect) error {
 			}
 		}
 		if isIncrementOperator(next) {
+			if open >= 2 && tokens[open-1].Kind == ExprIdentifier && string(tokens[open-2].Text) == ":" {
+				continue
+			}
 			if closedOperandIsBuiltinMethod(tokens, open, close, dialect) {
 				return expressionShapeError(next, "expression has an invalid increment")
 			}
@@ -193,7 +196,7 @@ func ProvenKnownExpressionBoundaries(tokens []ExprToken, dialect Dialect) error 
 		case ".":
 			return expressionShapeError(token, "invalid builtin variable expression")
 		case ":":
-			if i == 0 || i+1 >= len(tokens) || expressionOperandBoundaryBefore(tokens, i) || invalidExpressionIndexStart(tokens[i+1]) || !expressionColonOwnedByBuiltin(tokens, i, dialect) {
+			if i == 0 || i+1 >= len(tokens) || expressionOperandBoundaryBefore(tokens, i) || invalidExpressionIndexStart(tokens[i+1]) || !expressionColonOwnedByVariable(tokens, i, dialect, false) {
 				return expressionShapeError(token, "invalid builtin variable expression")
 			}
 		}
@@ -231,13 +234,13 @@ func containsScopedQualifier(tokens []ExprToken) bool {
 	return false
 }
 
-func expressionColonOwnedByBuiltin(tokens []ExprToken, index int, dialect Dialect) bool {
+func expressionColonOwnedByVariable(tokens []ExprToken, index int, dialect Dialect, allowUnknown bool) bool {
 	for index > 0 {
 		previous := index - 1
 		switch tokens[previous].Kind {
 		case ExprIdentifier:
 			info, known := BuiltinVariableInfoByName(string(tokens[previous].Text), dialect)
-			return known && (info.Rank > 0 || info.Character)
+			return known && (info.Rank > 0 || info.Character) || !known && allowUnknown
 		case exprNumber, exprString:
 		case exprSymbol:
 			if string(tokens[previous].Text) != ")" {
@@ -248,6 +251,9 @@ func expressionColonOwnedByBuiltin(tokens []ExprToken, index int, dialect Dialec
 				return false
 			}
 			previous = open
+			if previous >= 2 && tokens[previous-1].Kind == ExprIdentifier && string(tokens[previous-2].Text) == ":" {
+				previous--
+			}
 		default:
 			return false
 		}
@@ -330,13 +336,43 @@ func expressionOperatorAtEnd(tokens []ExprToken, operator int) bool {
 	return next.Kind == exprSymbol && (string(next.Text) == "," || string(next.Text) == ")" || string(next.Text) == "]")
 }
 
-func provenQualifiedBuiltinReference(tokens []ExprToken, dialect Dialect) error {
-	for i := range tokens {
-		_, qualified, _, known := knownBuiltinAtomEnd(tokens, i, dialect)
-		if !known || !qualified {
+func provenBuiltinReferences(tokens []ExprToken, dialect Dialect) error {
+	for i := 0; i+1 < len(tokens); i++ {
+		if tokens[i].Kind != ExprIdentifier {
 			continue
 		}
-		return expressionShapeError(tokens[i+2], "non-local builtin variable reference")
+		switch string(tokens[i+1].Text) {
+		case "@":
+			if _, qualified, _, _ := knownBuiltinAtomEnd(tokens, i, dialect); qualified {
+				return expressionShapeError(tokens[i+2], "non-local builtin variable reference")
+			}
+		case ":":
+			if i > 0 && string(tokens[i-1].Text) == ":" {
+				continue
+			}
+			info, known := BuiltinVariableInfoByName(string(tokens[i].Text), dialect)
+			if !known {
+				continue
+			}
+			end, count, method := builtinIndexEnd(tokens, i+1, dialect)
+			if !method {
+				continue
+			}
+			if !indexedBuiltinArityAllowed(info, count) {
+				return expressionShapeError(tokens[i+1], "invalid builtin variable expression")
+			}
+			if info.ReadOnly || info.Value == KnownValueString {
+				if i > 0 && isIncrementOperator(tokens[i-1]) {
+					return expressionShapeError(tokens[i-1], "expression has an invalid increment")
+				}
+				if end < len(tokens) && isIncrementOperator(tokens[end]) {
+					return expressionShapeError(tokens[end], "expression has an invalid increment")
+				}
+			}
+			if end < len(tokens) && tokens[end].Kind == ExprOperator && !isIncrementOperator(tokens[end]) && expressionOperatorAtEnd(tokens, end) {
+				return expressionShapeError(tokens[end], "expression has an invalid operator")
+			}
+		}
 	}
 	return nil
 }
@@ -384,7 +420,10 @@ func invalidClosedOperandSuffix(tokens []ExprToken, close int, dialect Dialect) 
 	case '(', '[', '.':
 		return true
 	case ':':
-		return !expressionColonOwnedByBuiltin(tokens, close+1, dialect)
+		if close+2 >= len(tokens) || string(tokens[close+2].Text) == ":" {
+			return true
+		}
+		return !expressionColonOwnedByVariable(tokens, close+1, dialect, true)
 	default:
 		return false
 	}
@@ -447,15 +486,19 @@ func matchingExpressionOpen(tokens []ExprToken, close int) (int, bool) {
 }
 
 func builtinMethodCall(tokens []ExprToken, start int, dialect Dialect) bool {
+	_, ok := builtinMethodClose(tokens, start, dialect)
+	return ok
+}
+
+func builtinMethodClose(tokens []ExprToken, start int, dialect Dialect) (int, bool) {
 	if start < 0 || start+1 >= len(tokens) || tokens[start].Kind != ExprIdentifier || string(tokens[start+1].Text) != "(" {
-		return false
+		return -1, false
 	}
 	mask, known := builtinMethodMasks[string(tokens[start].Text)]
 	if !known || !registeredDialect(mask, dialect) {
-		return false
+		return -1, false
 	}
-	close, matched := boundedExpressionMatchingParen(tokens, start+1)
-	return matched && close > start+1
+	return boundedExpressionMatchingParen(tokens, start+1)
 }
 
 func provenExpressionStart(tokens []ExprToken, start int, dialect Dialect) bool {
@@ -473,10 +516,10 @@ func provenExpressionStart(tokens []ExprToken, start int, dialect Dialect) bool 
 		if _, known := BuiltinVariableInfoByName(string(token.Text), dialect); known {
 			return true
 		}
-		if !builtinMethodCall(tokens, start, dialect) {
+		close, ok := builtinMethodClose(tokens, start, dialect)
+		if !ok {
 			return false
 		}
-		close, _ := boundedExpressionMatchingParen(tokens, start+1)
 		return provenExpressionAtoms(tokens[start+2:close], dialect)
 	default:
 		return false
@@ -492,8 +535,7 @@ func provenExpressionAtoms(tokens []ExprToken, dialect Dialect) bool {
 		if token.Kind != ExprIdentifier {
 			continue
 		}
-		if builtinMethodCall(tokens, i, dialect) {
-			close, _ := boundedExpressionMatchingParen(tokens, i+1)
+		if close, ok := builtinMethodClose(tokens, i, dialect); ok {
 			if !provenExpressionAtoms(tokens[i+2:close], dialect) {
 				return false
 			}

@@ -262,6 +262,7 @@ func TestExpressionShapeIntegrationKeepsContexts(t *testing.T) {
 		src  string
 	}{
 		{"assignment", "@F\nIF RESULT=1\nENDIF\n"},
+		{"assignment-rhs", "@F\nRESULT = RESULT=1\n"},
 		{"adjacent", "@F\nIF RESULT:0 1\nENDIF\n"},
 		{"call", "@F\nIF RESULT:0(1)\nENDIF\n"},
 		{"bracket", "@F\nIF RESULT:0[1]\nENDIF\n"},
@@ -289,7 +290,7 @@ func TestExpressionShapeIntegrationKeepsContexts(t *testing.T) {
 		{"case-compatibility", "@F\nSELECTCASE 1\nCASE IS +1\nCASE 1 TO 2\nENDSELECT\n"},
 		{"bare-call", "@F\nIF RESULT()\nENDIF\n"},
 		{"header-default", "@F(ARG=1+2)\nRETURN 0\n"},
-		{"assignment-rhs", "@F\nRESULT = RESULT=1\n"},
+		{"string-assignment", "@F\nRESULTS = RESULT=1\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result := FormatWithOptions([]byte(test.src), ERB, options)

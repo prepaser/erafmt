@@ -174,3 +174,50 @@ func TestRunAllowUnsupported(t *testing.T) {
 		t.Fatalf("output=%q error=%v", got, err)
 	}
 }
+
+func TestRunSkipUnsupported(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		root := t.TempDir()
+		partial := filepath.Join(root, "partial.ERB")
+		good := filepath.Join(root, "good.ERB")
+		original := []byte("@F\r\nFUTURECOMMAND A+B\r\nRETURN 1+2\r\n")
+		if err := os.WriteFile(partial, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(good, []byte("@F\nRETURN 1+2\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"-l", "-w", "--skip-unsupported", "--utf8", "--explain", root}
+		wantCode := 2
+		if allow {
+			args = append([]string{"--allow-unsupported"}, args...)
+			wantCode = 0
+		}
+		var out, diagnostics bytes.Buffer
+		code := Run(args, unreadableInput{}, &out, &diagnostics)
+		if code != wantCode || out.String() != good+"\n" || !strings.Contains(diagnostics.String(), "unsupported_command") || strings.Contains(diagnostics.String(), partial+":3:1 rule/") {
+			t.Fatalf("allow=%t code=%d output=%q diagnostics=%q", allow, code, out.String(), diagnostics.String())
+		}
+		if got, err := os.ReadFile(partial); err != nil || !bytes.Equal(got, original) {
+			t.Fatalf("skipped file=%q err=%v", got, err)
+		}
+		if got, err := os.ReadFile(good); err != nil || !bytes.Contains(got, []byte("RETURN 1 + 2")) {
+			t.Fatalf("formatted file=%q err=%v", got, err)
+		}
+	}
+	root := t.TempDir()
+	bad := filepath.Join(root, "bad.ERB")
+	if err := os.WriteFile(bad, []byte{0xff}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	if code := Run([]string{"-w", "--skip-unsupported", "--allow-unsupported", bad}, unreadableInput{}, &out, &diagnostics); code != 2 {
+		t.Fatalf("encoding failure code=%d diagnostics=%q", code, diagnostics.String())
+	}
+	for _, args := range [][]string{{"--skip-unsupported"}, {"--skip-unsupported", "--check"}, {"--skip-unsupported", "-l"}, {"--skip-unsupported", "-w"}} {
+		var out, diagnostics bytes.Buffer
+		if code := Run(args, unreadableInput{}, &out, &diagnostics); code != 2 {
+			t.Fatalf("args=%v code=%d diagnostics=%q", args, code, diagnostics.String())
+		}
+	}
+}

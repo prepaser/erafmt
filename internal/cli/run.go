@@ -22,6 +22,7 @@ type runner struct {
 	pathForm         pathOutputFormat
 	inputEncoding    inputEncodingKind
 	allowUnsupported bool
+	skipUnsupported  bool
 }
 
 type pathOutputFormat uint8
@@ -65,6 +66,7 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	list := flags.Bool("l", false, "list files that would change")
 	write := flags.Bool("w", false, "write formatted files")
 	check := flags.Bool("check", false, "check whether files are formatted")
+	skipUnsupported := flags.Bool("skip-unsupported", false, "skip writing files with unsupported syntax")
 	allowUnsupported := flags.Bool("allow-unsupported", false, "report unsupported syntax without failing the command")
 	utf8Output := flags.Bool("utf8", false, "output UTF-8 with a BOM")
 	inputEncodingFlag := &optionFlag{value: "auto"}
@@ -165,6 +167,9 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 		separator := continuationSeparator.value
 		ruleOptions.ContinuationSeparator = &separator
 	}
+	if *skipUnsupported && !*write {
+		return usageFailure(&reporter, "--skip-unsupported requires -w")
+	}
 	if *check && (*list || *write) {
 		return usageFailure(&reporter, "--check cannot be combined with -l or -w")
 	}
@@ -174,7 +179,7 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 	if !strings.EqualFold(stdinKind.value, "erb") && !strings.EqualFold(stdinKind.value, "erh") {
 		return usageFailure(&reporter, "--stdin-kind must be erb or erh")
 	}
-	r := runner{out: out, reporter: reporter, utf8: *utf8Output, pathForm: pathOutputStyle, inputEncoding: inputEncodingValue, allowUnsupported: *allowUnsupported}
+	r := runner{out: out, reporter: reporter, utf8: *utf8Output, pathForm: pathOutputStyle, inputEncoding: inputEncodingValue, allowUnsupported: *allowUnsupported, skipUnsupported: *skipUnsupported}
 	if len(paths) == 0 {
 		if pathStyle.set {
 			return usageFailure(&reporter, "--path-format requires file paths")
@@ -309,17 +314,19 @@ func (r *runner) formatSource(path string, original []byte, kind format.Kind, op
 		return result, false
 	}
 	formatted := format.FormatWithOptions(doc.text, kind, options)
-	fatal := false
+	fatal, unsupported := false, false
 	for _, diagnostic := range formatted.Diagnostics {
 		if err := r.reporter.diagnostic(path, diagnostic); err != nil || diagnostic.Severity == format.Error {
 			fatal = true
 		}
-		if diagnostic.Severity == format.Unsupported && !r.allowUnsupported {
-			r.code = 2
+		if diagnostic.Severity == format.Unsupported {
+			unsupported = true
 		}
 	}
-	if fatal {
+	if fatal || unsupported && !r.allowUnsupported {
 		r.code = 2
+	}
+	if fatal || unsupported && r.skipUnsupported {
 		return result, false
 	}
 	encoded, err := encodeOutput(doc, formatted.Output, r.utf8)

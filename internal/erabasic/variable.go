@@ -183,6 +183,9 @@ func KnownExpressionType(tokens []ExprToken) KnownValueType {
 }
 
 func KnownExpressionTypeForDialect(tokens []ExprToken, dialect Dialect) KnownValueType {
+	if containsScopedVariable(tokens) {
+		return KnownValueUnknown
+	}
 	value := KnownExpressionType(tokens)
 	if value != KnownValueUnknown {
 		return value
@@ -314,7 +317,7 @@ func VariableSystemName(tokens []ExprToken) (string, bool) {
 	if len(tokens) > 0 && tokens[0].Kind == ExprOperator && string(tokens[0].Text) == "+" {
 		tokens = stripExpressionParens(tokens[1:])
 	}
-	if len(tokens) == 0 || tokens[0].Kind != ExprIdentifier {
+	if len(tokens) == 0 || tokens[0].Kind != ExprIdentifier || tokens[0].scoped {
 		return "", false
 	}
 	next := 1

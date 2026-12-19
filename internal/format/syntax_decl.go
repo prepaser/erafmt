@@ -103,7 +103,7 @@ func (p *formatter) syntaxSignatureArgs(i, start, end int) bool {
 			return fail()
 		}
 	}
-	p.syntaxDeclarationCommas(i, start, end)
+	p.syntaxDeclarationCommas(i, spans, end)
 	return true
 }
 
@@ -201,50 +201,68 @@ func (p *formatter) syntaxDeclaration(i int, head []byte, base int) int {
 	if name != "DIM" && name != "DIMS" {
 		return fail()
 	}
-	modifierAnalysis := p.declarationModifierAnalysis(base+wordEnd, base+bodyStart)
-	modifiers, modifierKnown := modifierAnalysis.Set, modifierAnalysis.Known
 	end = base + len(head)
-	eq, hasEqual := p.semanticContext().DeclarationTopEqual(base+bodyStart, end)
+	if !p.syntaxDim(i, base+wordEnd, base+bodyStart, end, name == "DIMS") {
+		return fail()
+	}
+	p.setCodeEnd(i, end)
+	return end
+}
+
+func (p *formatter) syntaxDim(i, modifiersStart, start, end int, stringType bool) bool {
+	modifierAnalysis := p.declarationModifierAnalysis(modifiersStart, start)
+	modifiers, modifierKnown := modifierAnalysis.Set, modifierAnalysis.Known
+	eq, hasEqual := p.semanticContext().DeclarationTopEqual(start, end)
 	leftEnd := end
 	if hasEqual {
 		leftEnd = eq
 	}
-	nameSpans := p.semanticContext().SplitTopLevel(p.Src, base+bodyStart, leftEnd, ',')
+	fields := p.semanticContext().SplitTopLevel(p.Src, start, leftEnd, ',')
 	if p.Aborted {
-		return fail()
+		return false
 	}
-	modifierIssue := modifierAnalysis.Issue
-	if len(nameSpans) > 0 && declarationMacroNameSpan(p, nameSpans[0]) && modifierIssue == "" && !(p.Kind == erabasic.ERH && modifiers.Ref) {
-		return fail()
+	left, right := erabasic.ExtraFieldBoundsWithSpace(p.Src, fields[0], p.AllowFullwidthSpace)
+	tokens, err := p.semanticContext().LexSyntaxRange(left, right)
+	macro := err == nil && p.semanticContext().DeclarationMacroName(tokens)
+	if macro && modifierAnalysis.Issue == "" && !(p.Kind == erabasic.ERH && modifiers.Ref) {
+		return false
 	}
-	if p.Kind == erabasic.ERB && !p.Optional && !p.conditional() {
-		if p.privateDeclarationNameMacroPossible(nameSpans) {
-			return fail()
-		}
+	if err == nil && p.Kind == erabasic.ERB && !p.Optional && !p.conditional() && erabasic.PrivateDeclarationNameMacroPossible(tokens) {
+		return false
 	}
-	if declarationReservedName(p, base+bodyStart, leftEnd) {
+	if err == nil && p.semanticContext().DeclarationReservedName(tokens) {
 		if p.Kind == erabasic.ERB {
-			p.problem(i, base+bodyStart, "unsupported_syntax", "declaration name is reserved", erabasic.Unsupported)
+			p.problem(i, start, "unsupported_syntax", "declaration name is reserved", erabasic.Unsupported)
 		} else {
-			p.syntaxProblem(i, base+bodyStart, "declaration name is reserved")
+			p.syntaxProblem(i, start, "declaration name is reserved")
 		}
-		return fail()
+		return false
+	}
+	valid := err == nil && len(tokens) == 1 && tokens[0].Kind == erabasic.ExprIdentifier
+	local := valid && p.Kind == erabasic.ERB && p.Base > 0
+	fail := func() bool {
+		if local {
+			p.registerDeclaration(i, left, string(tokens[0].Text), erabasic.Declaration{})
+		}
+		return false
 	}
 	if p.Kind == erabasic.ERH && modifierKnown && modifiers.Ref {
 		p.PreserveFile = true
-		p.syntaxProblem(i, base+wordEnd, "ERH REF declarations are unsupported")
-		return fail()
+		p.syntaxProblem(i, modifiersStart, "ERH REF declarations are unsupported")
+		return false
 	}
 	if hasEqual {
-		if erabasic.TrimInputLeft(p.Src, base+bodyStart, eq, p.AllowFullwidthSpace) >= erabasic.TrimInputRight(p.Src, base+bodyStart, eq, p.AllowFullwidthSpace) || erabasic.TrimInputLeft(p.Src, eq+1, end, p.AllowFullwidthSpace) >= erabasic.TrimInputRight(p.Src, eq+1, end, p.AllowFullwidthSpace) {
+		before := erabasic.TrimInputRight(p.Src, start, eq, p.AllowFullwidthSpace)
+		after := erabasic.TrimInputLeft(p.Src, eq+1, end, p.AllowFullwidthSpace)
+		if before == start || after == end {
 			if p.expressionParseEnabled() && modifierKnown {
 				p.warning(i, eq+1, "suspicious_initializer", "declaration initializer is empty")
 			}
 			return fail()
 		}
 		if p.rules[DeclarationDefaultSpacing] {
-			p.addEdit(i, erabasic.TrimInputRight(p.Src, base+bodyStart, eq, p.AllowFullwidthSpace), eq, []byte{' '}, DeclarationDefaultSpacing)
-			p.addEdit(i, eq+1, erabasic.TrimInputLeft(p.Src, eq+1, end, p.AllowFullwidthSpace), []byte{' '}, DeclarationDefaultSpacing)
+			p.addEdit(i, before, eq, []byte{' '}, DeclarationDefaultSpacing)
+			p.addEdit(i, eq+1, after, []byte{' '}, DeclarationDefaultSpacing)
 		}
 		if !p.syntaxDeclarationInitializerExpression(i, eq+1, end) {
 			return fail()
@@ -252,27 +270,53 @@ func (p *formatter) syntaxDeclaration(i int, head []byte, base int) int {
 	}
 	if p.expressionParseEnabled() && modifierKnown {
 		if message := modifierAnalysis.Issue; message != "" {
-			p.syntaxProblem(i, base+wordEnd, message)
+			p.syntaxProblem(i, modifiersStart, message)
 			return fail()
 		}
 		if !hasEqual && modifiers.IsConst {
-			p.warning(i, base+bodyStart, "suspicious_initializer", "CONST declaration has no initializer; macro expansion may change its role")
+			p.warning(i, start, "suspicious_initializer", "CONST declaration has no initializer; macro expansion may change its role")
 			return fail()
 		}
-		if hasEqual && declarationInitializerSuspicious(p, i, name == "DIMS", modifiers, p.Src, base+bodyStart, leftEnd, eq+1, end) {
+		if hasEqual && p.declarationInitializerSuspicious(i, stringType, modifiers, fields, eq+1, end) {
 			return fail()
 		}
 	}
-	allowRefOmittedDimensions := p.Kind == erabasic.ERB && p.Base > 0 && p.State.Declarations && !hasEqual && erabasic.DeclarationModifiersAllowRefOmissionWithSpace(p.Src, base+wordEnd, base+bodyStart, p.AllowFullwidthSpace)
+	if macro {
+		return fail()
+	}
+	if !valid {
+		p.syntaxProblem(i, start, "declaration requires an identifier before its dimensions or initializer")
+		return fail()
+	}
+	allowRefOmittedDimensions := p.Kind == erabasic.ERB && p.Base > 0 && p.State.Declarations && !hasEqual && erabasic.DeclarationModifiersAllowRefOmissionWithSpace(p.Src, modifiersStart, start, p.AllowFullwidthSpace)
 	initializerStart, initializerEnd := -1, -1
 	if hasEqual {
 		initializerStart, initializerEnd = eq+1, end
 	}
-	if !p.syntaxDeclarationDimensions(i, base+wordEnd, base+bodyStart, leftEnd, allowRefOmittedDimensions, initializerStart, initializerEnd, name == "DIMS") {
+	for _, span := range fields[1:] {
+		lo, hi := erabasic.ExtraFieldBoundsWithSpace(p.Src, span, p.AllowFullwidthSpace)
+		if lo < hi && !p.syntaxExpression(i, span.Start, span.End, false) {
+			return fail()
+		}
+	}
+	checks := p.semanticContext().DeclarationDimensionChecks(fields, modifiersStart, allowRefOmittedDimensions, erabasic.DeclarationKind(p.Kind), modifierAnalysis, initializerStart, initializerEnd, stringType)
+	for _, issue := range checks.Issues {
+		if issue.Severity == erabasic.DeclarationDiagnosticWarning {
+			p.warning(i, issue.Offset, issue.Code, issue.Message)
+		} else {
+			p.syntaxProblem(i, issue.Offset, issue.Message)
+		}
+	}
+	if checks.Reject {
 		return fail()
 	}
-	p.setCodeEnd(i, end)
-	return end
+	if local || p.Kind == erabasic.ERH && checks.Declaration.Proven {
+		if !p.registerDeclaration(i, left, string(tokens[0].Text), checks.Declaration) {
+			return false
+		}
+	}
+	p.syntaxDeclarationCommas(i, fields, leftEnd)
+	return true
 }
 
 func (p *formatter) syntaxDeclarationInitializerExpression(i, start, end int) bool {
@@ -296,18 +340,6 @@ func (p *formatter) syntaxObjectDefine(i int, head []byte, base int) {
 	}
 	p.addEdit(i, base+analysis.WordEnd, base+analysis.NameStart, []byte{' '}, DeclarationWordSpacing)
 	p.addEdit(i, base+analysis.NameEnd, base+analysis.BodyStart, []byte{' '}, DeclarationWordSpacing)
-}
-
-func declarationInitializerSuspicious(p *formatter, line int, stringType bool, modifiers erabasic.DeclarationModifierSet, src []byte, fieldsStart, fieldsEnd, initStart, initEnd int) bool {
-	return p.declarationInitializerSuspicious(line, stringType, modifiers, fieldsStart, fieldsEnd, initStart, initEnd)
-}
-
-func declarationMacroNameSpan(p *formatter, span erabasic.SyntaxSpan) bool {
-	return p.semanticContext().DeclarationMacroNameSpan(span)
-}
-
-func declarationReservedName(p *formatter, start, end int) bool {
-	return p.semanticContext().DeclarationReservedName(start, end)
 }
 
 func (p *formatter) eventFunction() bool {
@@ -360,60 +392,14 @@ func (p *formatter) addDeclarationWordGaps(i int, head []byte, base, wordEnd int
 	*bodyStart = pos
 }
 
-func (p *formatter) syntaxDeclarationDimensions(i, modifiersStart, start, end int, allowRefOmitted bool, initializerStart, initializerEnd int, stringType bool) bool {
-	spans := p.semanticContext().SplitTopLevel(p.Src, start, end, ',')
-	modifiers, modifiersKnown := erabasic.DeclarationModifierInfo(p.Src, modifiersStart, start, p.AllowFullwidthSpace)
-	if declarationMacroNameSpan(p, spans[0]) {
-		return false
-	}
-	left := erabasic.TrimInputLeft(p.Src, spans[0].Start, spans[0].End, p.AllowFullwidthSpace)
-	right := erabasic.TrimInputRight(p.Src, left, spans[0].End, p.AllowFullwidthSpace)
-	name, err := p.semanticContext().LexSyntaxRange(left, right)
-	identifier := erabasic.AnalyzeDeclarationIdentifier(name)
-	if err != nil || !identifier.Valid {
-		p.syntaxProblem(i, start, "declaration requires an identifier before its dimensions or initializer")
-		return false
-	}
-	for _, span := range spans[1:] {
-		if erabasic.TrimInputLeft(p.Src, span.Start, span.End, p.AllowFullwidthSpace) >= erabasic.TrimInputRight(p.Src, span.Start, span.End, p.AllowFullwidthSpace) {
-			continue
-		}
-		if !p.syntaxExpression(i, span.Start, span.End, false) {
-			return false
-		}
-	}
-	checks := p.semanticContext().DeclarationDimensionChecks(spans, modifiersStart, start, end, allowRefOmitted, p.expressionParseEnabled(), erabasic.DeclarationKind(p.Kind), modifiers, modifiersKnown, initializerStart, initializerEnd, stringType)
-	for _, issue := range checks.Issues {
-		if issue.Severity == erabasic.DeclarationDiagnosticWarning {
-			p.warning(i, issue.Offset, issue.Code, issue.Message)
-		} else {
-			p.syntaxProblem(i, issue.Offset, issue.Message)
-		}
-	}
-	if checks.Reject {
-		return false
-	}
-	valuesProven := checks.ValuesProven
-	if p.Kind == erabasic.ERH && valuesProven {
-		if !p.registerGlobalDeclaration(i, left, name) {
-			return false
-		}
-	}
-	if p.Kind == erabasic.ERB && p.Base > 0 && valuesProven {
-		if !p.registerPrivateDeclaration(i, left, identifier.Name) {
-			return false
-		}
-	}
-	p.syntaxDeclarationCommas(i, start, end)
-	return true
+func (p *formatter) registerDeclaration(i, offset int, name string, info erabasic.Declaration) bool {
+	ctx := p.structuralContext()
+	ok := ctx.RegisterDeclaration(i, offset, name, info)
+	p.syncStructuralContext(ctx)
+	return ok
 }
 
-func (p *formatter) privateDeclarationNameMacroPossible(spans []erabasic.SyntaxSpan) bool {
-	return p.semanticContext().PrivateDeclarationNameMacroPossible(spans)
-}
-
-func (p *formatter) syntaxDeclarationCommas(i, start, end int) {
-	spans := p.semanticContext().SplitTopLevel(p.Src, start, end, ',')
+func (p *formatter) syntaxDeclarationCommas(i int, spans []erabasic.SyntaxSpan, end int) {
 	for _, span := range spans[:max(0, len(spans)-1)] {
 		p.syntaxCommaGap(i, span.End, end)
 	}

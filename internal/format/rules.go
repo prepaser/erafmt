@@ -72,7 +72,7 @@ var ruleCatalog = []Rule{
 	{CaseSpacing, "case-spacing", "Use one space around CASE IS and TO keywords."},
 	{TokenSpacing, "token-spacing", "Normalize remaining expression token gaps, retaining required word separators."},
 	{AssignmentLeftSpacing, "assignment-left-spacing", "Use one space before assignment operators."},
-	{AssignmentRightSpacing, "assignment-right-spacing", "Use one space after assignment operators, preserving plain assignment payloads."},
+	{AssignmentRightSpacing, "assignment-right-spacing", "Use one ASCII space after assignment operators."},
 	{DeclarationWordSpacing, "declaration-word-spacing", "Use one space between declaration keywords, modifiers, names, and object DEFINE bodies."},
 	{DeclarationDefaultSpacing, "declaration-default-spacing", "Use one space around declaration and parameter default equals signs."},
 	{InlineCommentSpacing, "inline-comment-spacing", "Use one space before proven code comments."},

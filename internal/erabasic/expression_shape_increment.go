@@ -1,5 +1,7 @@
 package erabasic
 
+import "slices"
+
 func provenIncrementOperatorState(tokens []ExprToken, dialect Dialect) error {
 	if !incrementOperatorPresent(tokens) {
 		return nil
@@ -8,12 +10,7 @@ func provenIncrementOperatorState(tokens []ExprToken, dialect Dialect) error {
 }
 
 func incrementOperatorPresent(tokens []ExprToken) bool {
-	for _, token := range tokens {
-		if isIncrementOperator(token) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(tokens, isIncrementOperator)
 }
 
 func walkIncrementExpression(tokens []ExprToken, dialect Dialect) error {
@@ -43,7 +40,7 @@ func walkIncrementExpressionDepth(tokens []ExprToken, dialect Dialect, depth int
 					if end < 0 {
 						return expressionShapeError(token, "expression has an invalid increment")
 					}
-					if invalid, proven := provenIncrementOperandSpan(tokens, i, true, i+1, end, dialect); proven && invalid {
+					if invalid, proven := provenIncrementOperand(tokens[i:end], true, dialect); proven && invalid {
 						return expressionShapeError(token, "expression has an invalid increment")
 					}
 					if err := walkIncrementGroups(tokens, i+1, end, dialect, depth); err != nil {
@@ -97,7 +94,7 @@ func walkIncrementExpressionDepth(tokens []ExprToken, dialect Dialect, depth int
 				if operandStart < 0 || prefixIncrement || postfixIncrement || operandUnary == "!" {
 					return expressionShapeError(token, "expression has an invalid increment")
 				}
-				if invalid, proven := provenPostfixIncrementOperand(tokens, i, dialect); proven && invalid {
+				if invalid, proven := provenIncrementOperand(tokens[operandStart:i+1], false, dialect); proven && invalid {
 					return expressionShapeError(token, "expression has an invalid increment")
 				}
 				i++
@@ -184,13 +181,6 @@ func expressionOperandEndIndex(tokens []ExprToken, start int, dialect Dialect) i
 		}
 		return close + 1
 	}
-	if builtinMethodCall(tokens, start, dialect) {
-		close, ok := boundedExpressionMatchingParen(tokens, start+1)
-		if !ok {
-			return -1
-		}
-		return close + 1
-	}
 	if start+1 < len(tokens) && string(tokens[start+1].Text) == "(" {
 		if close, ok := boundedExpressionMatchingParen(tokens, start+1); ok {
 			return close + 1
@@ -206,61 +196,14 @@ func expressionOperandStart(token ExprToken) bool {
 	return ExpressionWordLike(token) || token.Kind == exprSymbol && (string(token.Text) == "(" || string(token.Text) == "[")
 }
 
-func incrementOperandStart(tokens []ExprToken, postfix int) int {
-	start := postfix - 1
-	if start < 0 {
-		return start
-	}
-	for {
-		if string(tokens[start].Text) == ")" {
-			open, ok := matchingExpressionOpen(tokens, start)
-			if !ok {
-				return start
-			}
-			start = open
-			continue
-		}
-		if start >= 2 && string(tokens[start-1].Text) == ":" {
-			start -= 2
-			continue
-		}
-		if start >= 2 && string(tokens[start-1].Text) == "@" && tokens[start-2].Kind == ExprIdentifier {
-			start -= 2
-			continue
-		}
-		return start
-	}
-}
-
-func provenPostfixIncrementOperand(tokens []ExprToken, index int, dialect Dialect) (bool, bool) {
-	start := incrementOperandStart(tokens, index)
-	if start < 0 {
-		return false, false
-	}
-	return provenIncrementOperandSpan(tokens, index, false, start, index+1, dialect)
-}
-
-func provenIncrementOperandSpan(tokens []ExprToken, index int, prefix bool, start, end int, dialect Dialect) (bool, bool) {
-	var operand []ExprToken
-	if start < 0 || end <= start || end > len(tokens) {
-		return false, false
-	}
+func provenIncrementOperand(operand []ExprToken, prefix bool, dialect Dialect) (invalid, proven bool) {
+	value := operand[:len(operand)-1]
 	if prefix {
-		operand = tokens[index:end]
-	} else {
-		operand = tokens[start:end]
-	}
-	if prefix {
-		value := operand[1:]
-		if len(value) > 0 && string(value[0].Text) == "(" && unresolvedBuiltinIndexOperand(value, dialect) {
+		value = operand[1:]
+		if string(value[0].Text) == "(" && unresolvedBuiltinIndexOperand(value, dialect) {
 			return false, false
 		}
-		if groupedIncrementOperand(value, dialect) {
-			return true, true
-		}
-		return invalidProvenIncrement(operand, value, dialect)
 	}
-	value := operand[:len(operand)-1]
 	if groupedIncrementOperand(value, dialect) {
 		return true, true
 	}

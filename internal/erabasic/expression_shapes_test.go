@@ -43,7 +43,7 @@ func TestProvenExpressionShapeRejectsKnownBoundarySymbols(t *testing.T) {
 }
 
 func TestProvenExpressionShapeKeepsKnownAndUnknownBoundaries(t *testing.T) {
-	for _, source := range []string{"RESULT:RESULT", "FLAG:(RESULT:0)", "CFLAG:0:1", "CFLAG:(0):1", "CDFLAG:0:(0):1", "RESULT:(0)", "A?1#2", "UNKNOWN+.", "RESULT:INDEX(1)", "F(RESULT)"} {
+	for _, source := range []string{"RESULT:RESULT", "FLAG:(RESULT:0)", "CFLAG:0:1", "CFLAG:(0):1", "CDFLAG:0:(0):1", "RESULT:(0)", "A?1#2", "UNKNOWN+.", "RESULT:INDEX(1)", "F(RESULT)", "DA:ABS(1):0+1", "FLAG:B++", "++FLAG:B", "FLAG:ABS(B)++", "FLAG:RESULTS++", "DA:RAND(1):0", "DA:0:RAND(1)++", "(+B)++", "++(+B)"} {
 		tokens, err := lexExpression([]byte(source), 0)
 		if err != nil {
 			t.Fatalf("%q: %v", source, err)
@@ -96,7 +96,7 @@ func TestProvenExpressionShapeRejectsAdjacentAfterClosedBuiltin(t *testing.T) {
 }
 
 func TestProvenExpressionShapeRejectsKnownClosedOperators(t *testing.T) {
-	for _, source := range []string{"ABS(1)++", "ABS(RESULT)++", "STRLENS(RESULTS)++", "ABS(1)!", "ABS(1)+", "(RESULT+1)++", "++ABS(1)", "++(RESULT+1)"} {
+	for _, source := range []string{"ABS(1)++", "ABS(RESULT)++", "ITEMPRICE:ABS(1)++", "++ITEMPRICE:ABS(1)", "RESULTS:ABS(1)++", "DA:ABS(1)::0", "DA:ABS(1):0:0", "STRLENS(RESULTS)++", "ABS(1)!", "ABS(1)+", "(RESULT+1)++", "++ABS(1)", "++(RESULT+1)"} {
 		tokens, err := lexExpression([]byte(source), 0)
 		if err != nil {
 			t.Fatalf("%q: %v", source, err)
@@ -332,7 +332,7 @@ func TestKnownExpressionTypeForDialectPropagatesIndexedCompound(t *testing.T) {
 
 func TestProvenExpressionShapeRejectsPostfixAfterParenthesizedIndex(t *testing.T) {
 	for _, dialect := range []Dialect{CommonDialect, Emuera1824, EMEE} {
-		for _, source := range []string{"RESULT:(1+2)", "CFLAG:(0):1"} {
+		for _, source := range []string{"RESULT:(1+2)", "CFLAG:(0):1", "MYVAR:(ARG:0):0+1", "MYVAR:(1+2):(LOCAL:0)+1"} {
 			tokens, err := lexExpression([]byte(source), 0)
 			if err != nil {
 				t.Fatalf("dialect=%v source=%q: %v", dialect, source, err)
@@ -341,7 +341,7 @@ func TestProvenExpressionShapeRejectsPostfixAfterParenthesizedIndex(t *testing.T
 				t.Fatalf("dialect=%v valid source=%q: %v", dialect, source, err)
 			}
 		}
-		for _, source := range []string{"RESULT:(1+2)[0]", "RESULT:(1+2).0", "CFLAG:(0):1[0]"} {
+		for _, source := range []string{"RESULT:(1+2)[0]", "RESULT:(1+2).0", "CFLAG:(0):1[0]", "(ARG:0):0", "MYVAR:(ARG:0) 1"} {
 			tokens, err := lexExpression([]byte(source), 0)
 			if err != nil {
 				t.Fatalf("dialect=%v source=%q: %v", dialect, source, err)

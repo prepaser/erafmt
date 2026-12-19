@@ -81,7 +81,7 @@ func FormatWithOptions(src []byte, kind Kind, options Options) Result {
 			Dialect:               erabasic.Dialect(options.Dialect),
 			AllowFullwidthSpace:   options.AllowFullwidthSpace,
 			ContinuationSeparator: options.ContinuationSeparator,
-			FunctionContext:       erabasic.FunctionContext{PrivateDeclarations: make(map[string]bool)},
+			FunctionContext:       erabasic.FunctionContext{PrivateDeclarations: make(map[string]erabasic.Declaration)},
 		},
 		rules: rules,
 		eol:   options.EOL,
@@ -141,6 +141,9 @@ func FormatWithOptions(src []byte, kind Kind, options Options) Result {
 }
 
 func (p *formatter) run() {
+	if p.Kind == erabasic.ERB && p.expressionParseEnabled() {
+		p.CollectScopedVariables(0)
+	}
 	emitIssue := p.emitCommandScanIssue
 	for i := 0; i < len(p.Lines); i++ {
 		if p.Aborted {

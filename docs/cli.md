@@ -23,6 +23,7 @@ erafmt --check --path-format=nul scripts/
 erafmt -l --path-format=json scripts/
 erafmt -l scripts/
 erafmt -w scripts/
+erafmt -w --skip-unsupported scripts/
 erafmt -l -w scripts/
 erafmt --select=I001,I004 --ignore=I004 script.ERB
 erafmt --explain --check scripts/
@@ -49,9 +50,18 @@ erafmt --rules
 | `-w` | Rewrite changed files. |
 | `-l -w` | Rewrite files and list successful changes. |
 
-`--check` prints changed paths. Exit code 2 takes precedence over formatting differences. `-l` lists changed paths. `-w` rewrites changed files and is quiet on stdout; `-l -w` both rewrites and lists successful changes. A directory or multiple paths requires one of these modes. `--check` cannot be combined with `-l` or `-w`, and `-l` and `-w` cannot be used with stdin. `--path-format=text|nul|json` controls path lists from file-based `-l` and `--check`. The default `text` writes one path per line; `nul` writes each original path followed by a NUL byte; `json` writes one JSON string per line. NUL output preserves arbitrary filename bytes; JSON requires UTF-8 paths. JSON path listing validates all discovered paths before processing, so an invalid filename prevents writes for the entire invocation. The option is independent of `--diagnostic-format` and requires a file path listing. Diagnostics go to stderr.
+Use `--check`, `-l`, or `-w` for directories or multiple paths. `--check` cannot be combined with `-l` or `-w`, and `-l` and `-w` cannot be used with stdin. `--path-format=text|nul|json` controls path lists from file-based `-l` and `--check`. The default `text` writes one path per line. Use `nul` for NUL-terminated paths with arbitrary filename bytes or `json` for one UTF-8 JSON string per line. JSON path listing validates all discovered paths before processing, so an invalid filename prevents writes for the entire invocation. The option is independent of `--diagnostic-format` and requires a file path listing. Diagnostics go to stderr.
 
-By default, unsupported syntax yields exit code 2 even if `-w` saved changes to supported lines. With `--allow-unsupported`, partial formatting succeeds and `--check` returns 1 for differences or 0 for unchanged input. Errors still return 2.
+When a file has unsupported syntax, `--skip-unsupported` controls writes and `--allow-unsupported` controls the exit code. Diagnostics remain visible in every mode.
+
+| Write options | File with unsupported diagnostics | Exit code without other errors |
+| --- | --- | --- |
+| `-w` | Save supported changes | 2 |
+| `-w --allow-unsupported` | Save supported changes | 0 |
+| `-w --skip-unsupported` | Leave unchanged | 2 |
+| `-w --skip-unsupported --allow-unsupported` | Leave unchanged | 0 |
+
+`--skip-unsupported` requires `-w`. Skipped files retain their original bytes even with `--utf8` or `--eol`. They produce no `-l` entries or `--explain` records. Other files are processed normally. Warnings alone do not prevent writes. Errors always take precedence.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -85,9 +95,7 @@ On macOS and other Unix platforms, `-w` writes and syncs a temporary file in the
 
 ## Rule selection
 
-All 37 catalog rules are enabled when no selection is supplied. Use `--select=all`, `--select=none`, or a comma-separated list of rule IDs, and use `--ignore=I004,S002` to disable selected rules. Rule IDs are case-sensitive; an ignored rule wins over selection. `--rules` prints the catalog and requires no input. It cannot be combined with paths, stdin selection, `--check`, `-l`, `-w`, `--explain`, `--allow-unsupported`, `--select`, `--ignore`, `--eol`, `--utf8`, `--input-encoding`, `--path-format`, or an explicitly supplied `--dialect`.
-
-See the [37-rule catalog](rules.md) for stable IDs, examples, and ownership.
+All rules are enabled by default. Use `--select=all`, `--select=none`, or a comma-separated list of case-sensitive [rule IDs](rules.md). `--ignore` takes precedence over `--select`. The `--rules` command prints the catalog and accepts only `--diagnostic-format` as an additional option.
 
 ## Dialects
 
@@ -99,9 +107,9 @@ See the [37-rule catalog](rules.md) for stable IDs, examples, and ownership.
 
 ## Unsupported syntax and warnings
 
-`--allow-unsupported` changes only the exit status for diagnostics with severity `unsupported`. It leaves the diagnostics and formatted output intact. The severity matters even when two diagnostics share a code. For example, an unmatched `[SKIPEND]` produces `unsupported/invalid_structure`, which the flag allows. An unmatched `ENDIF` produces `error/invalid_structure` and still exits with 2.
+`--allow-unsupported` changes only the exit status for diagnostics with severity `unsupported`. With `--check`, it returns 1 for differences and 0 for unchanged input unless an error occurs. The severity matters even when two diagnostics share a code. For example, an unmatched `[SKIPEND]` produces `unsupported/invalid_structure`, which the flag allows. An unmatched `ENDIF` produces `error/invalid_structure` and still exits with 2.
 
-When any rule is selected, unrecognized commands and commands unavailable in the selected dialect produce `unsupported_command` diagnostics and exit code 2 by default. Their complete lines, including indentation, are preserved while subsequent supported statements can still be formatted. Supported raw output and DATA payloads, macros, and plain assignment RHS text are intentional preservation and do not cause command coverage diagnostics. `--select=none` skips command coverage diagnostics for encoding-only use; encoding and structural validation still apply. `--check` checks the selected formatting policy, not whole-program types, symbols, or program validity. A trusted `BREAK` or `CONTINUE` outside a loop produces an advisory `warning` with code `invalid_loop_control`; warnings do not change the exit code or prevent formatting.
+When any rule is selected, unrecognized commands and commands unavailable in the selected dialect produce `unsupported_command` diagnostics and exit code 2 by default. Their complete lines, including indentation, are preserved while subsequent supported statements can still be formatted. Raw output, DATA payloads, macros, and plain assignments to string or unresolved destinations can retain literal text without triggering a coverage diagnostic. `--select=none` skips command coverage diagnostics for encoding-only use; encoding and structural validation still apply. `--check` checks the selected formatting policy, not whole-program types, symbols, or program validity. A trusted `BREAK` or `CONTINUE` outside a loop produces an advisory `warning` with code `invalid_loop_control`; warnings do not change the exit code or prevent formatting.
 
 Detailed structural and advisory behavior is described in [Formatting behavior](formatting.md).
 

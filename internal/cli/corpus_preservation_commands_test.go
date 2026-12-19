@@ -8,17 +8,6 @@ import (
 	"github.com/prepaser/erafmt/internal/format"
 )
 
-func stripMarkers(head []byte) (markers, rest []byte) {
-	for {
-		head = bytes.TrimLeft(head, " \t")
-		if len(head) < 3 || (string(head[:3]) != ";!;" && string(head[:3]) != ";#;" && string(head[:3]) != ";^;") {
-			return markers, head
-		}
-		markers = append(markers, head[:3]...)
-		head = head[3:]
-	}
-}
-
 func firstWord(src []byte) ([]byte, int) {
 	if len(src) == 0 || !isCommandWordStart(src[0]) {
 		return nil, 0

@@ -25,7 +25,7 @@ type DocumentSession struct {
 	Dialect               Dialect
 	AllowFullwidthSpace   bool
 	ContinuationSeparator *string
-	PendingDeclaration    string
+	PendingDeclaration    PendingDeclaration
 	PendingLabel          string
 	InContinuationProxy   bool
 	SyntaxSession         *ExpressionSession

@@ -530,17 +530,102 @@ func corpusProtectedComment(src []byte) bool {
 	return n >= 3
 }
 
-func assignmentFingerprint(src []byte, index, operator int) []byte {
-	left := tokenFingerprint(src[:index])
-	right := bytes.TrimLeft(src[index+operator:], " \t")
-	assignment := src[index : index+operator]
-	if !bytes.Equal(assignment, []byte("=")) && !bytes.Equal(assignment, []byte("==")) {
-		right = expressionFingerprint(right)
+func assignmentPreservationFingerprint(src []byte, dialect format.Dialect, fullwidth bool, declarations *corpusDeclarations) (string, []byte) {
+	index, operator := assignmentOperator(src)
+	if index < 0 {
+		return "", nil
 	}
-	out := append(left, 0)
-	out = append(out, assignment...)
+	left := src[:index]
+	if fullwidth {
+		left = normalizeFullwidthExpressionSpaces(left)
+	}
+	if !assignmentLHS(left) {
+		return "", nil
+	}
+	kind := "assignment"
+	op := src[index : index+operator]
+	right := bytes.TrimLeft(src[index+operator:], " \t")
+	if string(op) != "=" && string(op) != "==" {
+		if fullwidth {
+			right = normalizeFullwidthExpressionSpaces(right)
+		}
+		right = expressionFingerprint(right)
+	} else if corpusNumericAssignmentDestination(left, declarations, dialect) {
+		code := trimGrammarSpaceRight(right[:incrementCommentStart(right)], fullwidth)
+		if mandatoryMarkerIndex(code) < 0 {
+			kind = "numeric-assignment"
+			suffix := right[len(code):]
+			if fullwidth {
+				code = normalizeFullwidthExpressionSpacesDialect(code, dialect)
+			}
+			right = appendPreservedField(expressionFingerprintDialect(code, dialect), suffix)
+		}
+	}
+	out := append(tokenFingerprint(left), 0)
+	out = append(out, op...)
 	out = append(out, 0)
-	return append(out, right...)
+	return kind, append(out, right...)
+}
+
+func corpusNumericAssignmentDestination(src []byte, declarations *corpusDeclarations, dialect format.Dialect) bool {
+	name, indexes, indexed := bytes.Cut(src, []byte(":"))
+	if indexed && corpusFieldMayExpand(indexes, dialect) {
+		return false
+	}
+	key := string(trimCorpusSpace(name))
+	if corpusNameKnown(corpusReadOnlyBuiltinVariableSet, key) {
+		return false
+	}
+	var parts [][]byte
+	if indexed {
+		parts = splitFingerprintFields(indexes, topLevelSeparators(indexes, ':', true))
+	}
+	count := len(parts)
+	var rank uint8
+	var private bool
+	if declarations != nil {
+		if v := declarations.shadows; v != nil && (v.unknown || v.names[strings.ToUpper(key)]) {
+			return false
+		}
+		rank, private = declarations.numeric[key]
+	}
+	for i, part := range parts {
+		if len(corpusStripOuterParens(part)) == 0 {
+			return false
+		}
+		if corpusProvenValueType(part, dialect) == corpusValueString && (private || !corpusStringAssignmentIndex(key, i, count, dialect)) {
+			return false
+		}
+	}
+	if private {
+		return int(rank) == max(1, count)
+	}
+	if !(len(key) == 1 && key[0] >= 'A' && key[0] <= 'Z') && !corpusNameKnown(corpusNumericBuiltinVariableSet, key) {
+		return false
+	}
+	switch key {
+	case "CDFLAG", "TA", "TB":
+		return count == 3
+	case "DA", "DB", "DC", "DD", "DE", "DITEMTYPE":
+		return count == 2
+	case "ISASSI", "NO":
+		return count <= 1
+	}
+	return count <= 1 || count == 2 && corpusNameKnown(corpusCharacterBuiltinVariableSet, key)
+}
+
+func corpusStringAssignmentIndex(key string, index, count int, dialect format.Dialect) bool {
+	switch key {
+	case "ITEM", "ITEMSALES", "LOSEBASE", "UP", "DOWN", "FLAG", "TFLAG", "GLOBAL":
+		return index == 0
+	case "DAY", "TIME", "MONEY":
+		return dialect == format.EMEE && index == 0
+	case "CDFLAG":
+		return index > 0
+	case "ISASSI", "NO":
+		return false
+	}
+	return corpusNameKnown(corpusCharacterBuiltinVariableSet, key) && index == count-1
 }
 
 func assignmentOperator(src []byte) (int, int) {
@@ -639,15 +724,15 @@ func splitFingerprintFields(src []byte, commas []int) [][]byte {
 }
 
 func topLevelCommas(src []byte) []int {
-	return topLevelCommasMode(src, true)
+	return topLevelSeparators(src, ',', true)
 }
 
 func formTopLevelCommas(src []byte) []int {
-	return topLevelCommasMode(src, false)
+	return topLevelSeparators(src, ',', false)
 }
 
-func topLevelCommasMode(src []byte, skipQuotes bool) []int {
-	commas := make([]int, 0, 2)
+func topLevelSeparators(src []byte, separator byte, skipQuotes bool) []int {
+	positions := make([]int, 0, 2)
 	depth := 0
 	for i := 0; i < len(src); i++ {
 		switch src[i] {
@@ -689,20 +774,20 @@ func topLevelCommasMode(src []byte, skipQuotes bool) []int {
 				i += 2
 				continue
 			}
-			return commas
+			return positions
 		case '(', '[':
 			depth++
 		case ')', ']':
 			if depth > 0 {
 				depth--
 			}
-		case ',':
+		case separator:
 			if depth == 0 {
-				commas = append(commas, i)
+				positions = append(positions, i)
 			}
 		}
 	}
-	return commas
+	return positions
 }
 
 func normalizeFullwidthExpressionSpaces(src []byte) []byte {

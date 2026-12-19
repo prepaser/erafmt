@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/prepaser/erafmt/internal/format"
@@ -37,6 +38,12 @@ func TestCheckSourcePreservedRejectsPayloadChanges(t *testing.T) {
 		{"quoted expression", "@F\nIF A + \"quoted text\"\n", "@F\nIF A+\"quoted  text\"\n"},
 		{"macro body", "@F\nIF [[A + B]]\n", "@F\nIF [[A+B]]\n"},
 		{"assignment rhs", "@F\nA = \"raw  value\"\n", "@F\nA = \"raw value\"\n"},
+		{"numeric rhs token", "@F\nLOCAL=1+2\n", "@F\nLOCAL = 1 + 3\n"},
+		{"numeric rhs comment", "@F\nLOCAL=1+2  ; note\n", "@F\nLOCAL = 1 + 2 ; note\n"},
+		{"string rhs", "@F\nLOCALS=1+2\n", "@F\nLOCALS = 1 + 2\n"},
+		{"unresolved rhs", "@F\nVALUE=1+2\n", "@F\nVALUE = 1 + 2\n"},
+		{"private string", "@F\n#DIMS Value\nValue=1+2\n", "@F\n#DIMS Value\nValue = 1 + 2\n"},
+		{"private scope", "@F\n#DIM Value\n@G\nValue=1+2\n", "@F\n#DIM Value\n@G\nValue = 1 + 2\n"},
 		{"assignment rhs tail", "@F\nA = raw  \n", "@F\nA = raw\n"},
 	}
 	for _, tt := range tests {
@@ -49,10 +56,45 @@ func TestCheckSourcePreservedRejectsPayloadChanges(t *testing.T) {
 }
 
 func TestCheckSourcePreservedAllowsAssignmentSpacing(t *testing.T) {
-	original := []byte("@F\nA= \"raw value\"\n")
-	formatted := []byte("@F\nA = \"raw value\"\n")
-	if err := checkSourcePreserved(original, formatted); err != nil {
-		t.Fatalf("checkSourcePreserved() error = %v", err)
+	separator := " "
+	options := format.Options{ContinuationSeparator: &separator}
+	source := []byte("@F\n#DIM DYNAMIC Value,4\nA= \"raw value\"\nLOCAL=10/(MYVAR:0-1)\nFLAG:\"x:y\"=1,2+3  ; note\nValue:1=1+2\n{\nValue:0=10/\n (MYVAR:0-1)\n}\n")
+	result := format.FormatWithOptions(source, format.ERB, options)
+	if err := checkSourcePreservedOptions(source, result.Output, preservationOptionsFor(options)); err != nil || len(result.Diagnostics) != 0 {
+		t.Fatalf("output=%q diagnostics=%v err=%v", result.Output, result.Diagnostics, err)
+	}
+}
+
+func TestAssignmentPreservationDeclarations(t *testing.T) {
+	for _, src := range []string{
+		"@F\n#DIM Foo,10,10\nFoo:0=1+2\n",
+		"@F\n#DIM Foo,10\nFoo:0:0=1+2\n",
+		"@F\n#DIM Foo,10,10\nFoo::0=1+2\n",
+		"@F\nCDFLAG=1+2\n",
+		"@F\n#DIM Foo,1=1,2\nFoo:0=1+2\n",
+		"@F\n#DIM Foo,10,10=0\nFoo:0:0=1+2\n",
+		"@F\n#DIM Foo\n;#;#DIMS Foo\nFoo=1+2\n",
+		"@F\nA=1+2\nVARS A\n",
+		"@F\nA=1+2\nVARS a\n",
+		"@F\n#DIM Foo\nFoo=1+2\nVARS foo\n",
+	} {
+		changed := strings.ReplaceAll(src, "1+2", "1 + 2")
+		if err := checkSourcePreserved([]byte(src), []byte(changed)); err == nil {
+			t.Errorf("accepted payload change in %q", src)
+		}
+	}
+	separator := " "
+	src := []byte("@F\nA=1+2\n{\nVARS\n A\n}\n")
+	changed := []byte(strings.ReplaceAll(string(src), "1+2", "1 + 2"))
+	if err := checkSourcePreservedOptions(src, changed, sourcePreservationOptions{continuationSeparator: &separator}); err == nil {
+		t.Error("accepted mutation before continued VARS declaration")
+	}
+	for _, skipped := range []string{"#DIMS Foo", "@IGNORED", "VARS Foo"} {
+		src := []byte("@F\n#DIM Foo\n[SKIPSTART]\n" + skipped + "\n[ SKIPEND ] ; end\nFoo=1+2\n")
+		r := format.FormatWithOptions(src, format.ERB, format.Options{})
+		if err := checkSourcePreserved(src, r.Output); err != nil || !bytes.Contains(r.Output, []byte("Foo = 1 + 2")) {
+			t.Errorf("skipped=%q output=%q: %v", skipped, r.Output, err)
+		}
 	}
 }
 
@@ -383,5 +425,29 @@ func TestCheckSourcePreservedAllowsQualifiedVariablesAndBareCondition(t *testing
 	changedBranch := []byte("@F\nLOCAL@FUNC:0 = A+B\nRETURNF \\@ A + B ?changed;keep  \\@\n")
 	if err := checkSourcePreserved(original, changedBranch); err == nil {
 		t.Fatal("checkSourcePreserved() accepted a bare FORM branch change")
+	}
+}
+
+func TestPreservationScopedDeclarationsAndMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		src, out         string
+		dialect          format.Dialect
+		fullwidth, valid bool
+	}{
+		{"@F\n;!;[SKIPSTART]\nRETURN 0\n;!;[SKIPEND]\nRETURN 1+2\n", "@F\n;!;[SKIPSTART]\nRETURN 0\n;!;[SKIPEND]\nRETURN 1 + 2\n", format.EMEE, false, true},
+		{"@F\n;^;VARS A\nA=1+2\n", "@F\n;^;VARS A\nA=1 + 2\n", format.CommonDialect, false, true},
+		{"@F\n;!;　;!;VARS A\nA=1+2\n", "@F\n;!;　;!;VARS A\nA=1 + 2\n", format.EMEE, true, false},
+		{"@F\nVARS [[SLOT]]\nA=1+2\n", "@F\nVARS [[SLOT]]\nA=1 + 2\n", format.EMEE, false, false},
+		{"@F\nVARI A\nA=1+2\n", "@F\nVARI A\nA=1 + 2\n", format.EMEE, false, false},
+		{"@F\n{\nVARS LOCA\n}\nLOCAL=1+2\n", "@F\n{\nVARS LOCA\n}\nLOCAL=1 + 2\n", format.EMEE, false, false},
+		{"@F\n#DIM Foo,3\nFoo:RESULTS=1+2\n", "@F\n#DIM Foo,3\nFoo:RESULTS=1 + 2\n", format.EMEE, false, false},
+		{"@F\n#DIM Foo,3\nFoo:0=1+2\n", "@F\n#DIM Foo,3\nFoo:0=1 + 2\n", format.EMEE, false, true},
+		{"@F\nDA:LOCALS:0=1+2\n", "@F\nDA:LOCALS:0=1 + 2\n", format.EMEE, false, false},
+		{"@F\nFLAG:\"name\"=1+2\n", "@F\nFLAG:\"name\"=1 + 2\n", format.EMEE, false, true},
+	} {
+		err := checkSourcePreservedOptions([]byte(tc.src), []byte(tc.out), sourcePreservationOptions{dialect: tc.dialect, allowFullwidthSpace: tc.fullwidth})
+		if (err == nil) != tc.valid {
+			t.Errorf("%q: %v", tc.src, err)
+		}
 	}
 }

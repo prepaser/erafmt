@@ -34,6 +34,7 @@ type expressionScanKey struct {
 }
 
 type ExpressionSession struct {
+	Scoped               ScopedVariables
 	Formatted            *ExpressionSession
 	OnResource           func(int, string)
 	Exhausted            *ExprError
@@ -133,6 +134,7 @@ func (s *ExpressionSession) SetSource(id ExpressionSourceID, src []byte) {
 		s.Formatted.SkipFormTypes = s.SkipFormTypes
 		s.Formatted.BuiltinTypes = s.BuiltinTypes
 		s.Formatted.Dialect = s.Dialect
+		s.Formatted.Scoped = s.Scoped
 		s.Formatted.OnResource = s.OnResource
 		return
 	}
@@ -254,31 +256,40 @@ func (s *ExpressionSession) ScanFormAt(id ExpressionSourceID, start, limit int, 
 }
 
 func (s *ExpressionSession) LexRange(id ExpressionSourceID, start, end, base int) ([]ExprToken, error) {
+	tokens, err := s.lexRange(id, start, end)
+	if err != nil {
+		return nil, ShiftExpressionError(err, base)
+	}
+	return cloneExpressionTokens(tokens, base), nil
+}
+
+// lexRange returns immutable tokens with offsets relative to the requested range.
+func (s *ExpressionSession) lexRange(id ExpressionSourceID, start, end int) ([]ExprToken, error) {
 	if id == ExpressionSourceFormatted && s.Formatted != nil {
-		return s.Formatted.LexRange(ExpressionSourceOriginal, start, end, base)
+		return s.Formatted.lexRange(ExpressionSourceOriginal, start, end)
 	}
 	if s.Exhausted != nil {
-		return nil, ShiftExpressionError(s.Exhausted, base-start)
+		return nil, ShiftExpressionError(s.Exhausted, -start)
 	}
 	src, ok := s.source(id, start, end)
 	if !ok {
-		return nil, &ExprError{Offset: base, Msg: "expression range outside source"}
+		return nil, &ExprError{Msg: "expression range outside source"}
 	}
 	if !s.ValidUTF8(id) {
-		return nil, &ExprError{Offset: base, Msg: "invalid UTF-8"}
+		return nil, &ExprError{Msg: "invalid UTF-8"}
 	}
 	if s.Lexed == nil {
 		s.Lexed = make(map[expressionLexKey][]ExprToken)
 	}
 	key := expressionLexKey{Source: id, start: start, end: end}
 	if cached, ok := s.Lexed[key]; ok {
-		return cloneExpressionTokens(cached, base), nil
+		return cached, nil
 	}
-	tokens, err := lexExpressionCore(s, id, src, base, start)
+	tokens, err := lexExpressionCore(s, id, src, 0, start)
 	if err != nil {
 		return nil, err
 	}
-	s.Lexed[key] = cloneExpressionTokens(tokens, -base)
+	s.Lexed[key] = tokens
 	return tokens, nil
 }
 

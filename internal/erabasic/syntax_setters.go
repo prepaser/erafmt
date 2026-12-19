@@ -28,18 +28,7 @@ func setterMacroPossible(tokens []ExprToken) bool {
 }
 
 func SetterMacroPossibleForDialect(tokens []ExprToken, dialect Dialect) bool {
-	for n, token := range tokens {
-		if token.Kind == ExprForm {
-			return true
-		}
-		if token.Kind != ExprIdentifier {
-			continue
-		}
-		if !setterKnownNameForDialect(token.Text, dialect) || n+1 < len(tokens) && string(tokens[n+1].Text) == "(" {
-			return true
-		}
-	}
-	return false
+	return containsExpressionForm(tokens) || CommandMacroPossibleForDialect(tokens, dialect)
 }
 
 func setterLiteralDestination(tokens []ExprToken) bool {

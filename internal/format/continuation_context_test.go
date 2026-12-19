@@ -8,6 +8,21 @@ import (
 	"github.com/prepaser/erafmt/internal/erabasic"
 )
 
+func TestConditionalContinuationAssignmentUsesPriorDeclaration(t *testing.T) {
+	separator := " "
+	options := Options{ContinuationSeparator: &separator}
+	src := []byte("@F\n#DIM Value\n[IF TEST]\nValue=1+2\n{\nValue=1+2\n}\n[ENDIF]\n")
+	r := FormatWithOptions(src, ERB, options)
+	if len(r.Diagnostics) != 0 || bytes.Count(r.Output, []byte("Value = 1 + 2")) != 2 {
+		t.Fatalf("output=%q diagnostics=%+v", r.Output, r.Diagnostics)
+	}
+	src = bytes.Replace(src, []byte("Value=1+2"), []byte("Value=RESULT=1"), 2)
+	r = FormatWithOptions(src, ERB, options)
+	if len(r.Diagnostics) != 2 || r.Diagnostics[0].Code != "unsupported_expression" || r.Diagnostics[1].Code != "unsupported_expression" {
+		t.Fatalf("output=%q diagnostics=%+v", r.Output, r.Diagnostics)
+	}
+}
+
 func TestContinuationTrustedContext(t *testing.T) {
 	for _, tc := range []struct {
 		src, msg string

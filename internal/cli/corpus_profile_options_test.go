@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/prepaser/erafmt/internal/format"
 )
@@ -55,4 +56,32 @@ func corpusAllowFullwidthSpace() (bool, error) {
 		return false, fmt.Errorf("ERAFMT_CORPUS_ALLOW_FULLWIDTH_SPACE must be a boolean")
 	}
 	return allow, nil
+}
+
+func corpusOptions(t *testing.T) (format.Options, inputEncodingKind, string) {
+	t.Helper()
+	dialect, err := corpusDialect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputEncoding, inputEncodingName, err := corpusInputEncoding()
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowFullwidthSpace, err := corpusAllowFullwidthSpace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var continuationSeparator *string
+	if value, ok := os.LookupEnv("ERAFMT_CORPUS_CONTINUATION_SEPARATOR"); ok {
+		if err := validateContinuationSeparator(value); err != nil {
+			t.Fatal(err)
+		}
+		continuationSeparator = &value
+	}
+	return format.Options{Dialect: dialect, AllowFullwidthSpace: allowFullwidthSpace, ContinuationSeparator: continuationSeparator}, inputEncoding, inputEncodingName
+}
+
+func preservationOptionsFor(o format.Options) sourcePreservationOptions {
+	return sourcePreservationOptions{dialect: o.Dialect, allowFullwidthSpace: o.AllowFullwidthSpace, continuationSeparator: o.ContinuationSeparator}
 }

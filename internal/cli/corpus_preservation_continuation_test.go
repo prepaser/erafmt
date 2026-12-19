@@ -6,17 +6,16 @@ import (
 	"github.com/prepaser/erafmt/internal/format"
 )
 
-func continuationFingerprint(rows []checkedLine, separator string, dialect format.Dialect, allowFullwidth bool) []byte {
+func continuationFingerprint(rows []checkedLine, separator string, dialect format.Dialect, allowFullwidth bool, declarations *corpusDeclarations) []byte {
 	logical := continuationLogicalSource(rows, separator)
-
-	kind, logicalFingerprint, exact := continuationLogicalFingerprint(logical, dialect, allowFullwidth)
+	kind, logicalFingerprint, exact := continuationLogicalFingerprint(logical, dialect, allowFullwidth, declarations)
 	fingerprintRows := rows
 	if separator == "" && (!exact || kind == "void") {
 		fingerprintRows = normalizeEmptyJoinTrailingCode(rows, kind, allowFullwidth)
 		normalizedLogical := continuationLogicalSource(fingerprintRows, separator)
 		if !bytes.Equal(normalizedLogical, logical) {
 			logical = normalizedLogical
-			kind, logicalFingerprint, exact = continuationLogicalFingerprint(logical, dialect, allowFullwidth)
+			kind, logicalFingerprint, exact = continuationLogicalFingerprint(logical, dialect, allowFullwidth, declarations)
 		}
 	}
 	if kind == "void" && continuationVoidTrivia(logical, allowFullwidth) {
@@ -38,8 +37,8 @@ func continuationFingerprint(rows []checkedLine, separator string, dialect forma
 	protectedRows := make([]bool, len(fingerprintRows))
 	for i, row := range fingerprintRows {
 		head := trimGrammarSpace(row.body, allowFullwidth)
-		markers, _ := stripMarkers(head)
-		if len(markers) != 0 || len(head) != 0 && head[0] == ';' && corpusProtectedComment(head) {
+		markers, _ := corpusStripMarkers(head, sourcePreservationOptions{dialect: dialect, allowFullwidthSpace: allowFullwidth})
+		if markers || len(head) != 0 && head[0] == ';' && corpusProtectedComment(head) {
 			protectedRows[i] = true
 		}
 	}
@@ -189,9 +188,7 @@ func continuationBoundaryFingerprint(rows []checkedLine, separator, kind string,
 		} else if allowFullwidth && i != commandRow {
 			head = normalizeFullwidthContinuationRow(head, kind, dialect)
 		}
-		if kind == "comment" && len(head) != 0 && head[0] == ';' {
-			out = append(out, continuationCommentFingerprint(head)...)
-		} else if kind == "void" && len(head) != 0 && head[0] == ';' {
+		if (kind == "comment" || kind == "void") && len(head) != 0 && head[0] == ';' {
 			out = append(out, continuationCommentFingerprint(head)...)
 		} else if (kind == "expression" || kind == "print-v") && continuationRowHasNumericIdentifierBoundary(head, rows, i, separator) && !printVNumericLiteralNeedsExact(head) {
 			out = append(out, tokenFingerprintDialect(head, dialect)...)

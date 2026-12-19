@@ -8,7 +8,7 @@ import (
 )
 
 func (c *StructuralContext) ResetFunctionAttributes() {
-	c.Function.PrivateDeclarations = make(map[string]bool)
+	c.Function.PrivateDeclarations = make(map[string]Declaration)
 	c.Function.SharpAttributes = 0
 	c.Function.SharpFunctionKind = ""
 	c.Function.SharpStateUnknown = false
@@ -70,23 +70,6 @@ func (c *StructuralContext) auditLocalSize(i int, head []byte, base int, name st
 		c.report(i, base+wordEnd, "duplicate_local_size", name+" is duplicated in this function", structuralWarning, false)
 	}
 	c.Function.LocalSizeSeen[index] = true
-}
-
-func (c *StructuralContext) RegisterGlobalDeclaration(i, offset int, tokens []ExprToken) bool {
-	if c.Function.SharpStateUnknown || len(tokens) != 1 || tokens[0].Kind != ExprIdentifier || !bytes.Equal(tokens[0].Text, bytes.ToUpper(tokens[0].Text)) {
-		return true
-	}
-	name := string(tokens[0].Text)
-	if c.Function.PrivateDeclarations[name] {
-		c.report(i, offset, "duplicate_declaration", "global declaration name is duplicated: "+name, structuralWarning, false)
-		return false
-	}
-	if c.InContinuationProxy {
-		c.PendingDeclaration = name
-	} else {
-		c.Function.PrivateDeclarations[name] = true
-	}
-	return true
 }
 
 func (c *StructuralContext) auditEventAttribute(i int, head []byte, base int, name string) {
@@ -252,20 +235,29 @@ func (c *StructuralContext) ReturnCommandMessage(command string, value KnownValu
 	return ""
 }
 
-func (c *StructuralContext) RegisterPrivateDeclaration(i, offset int, name string) bool {
-	if c.Function.SharpStateUnknown || name == "" {
+func (c *StructuralContext) RegisterDeclaration(i, offset int, name string, info Declaration) bool {
+	if c.Function.SharpStateUnknown || name == "" || c.Kind == ERH && name != strings.ToUpper(name) {
 		return true
 	}
-	if c.Function.PrivateDeclarations[name] {
-		c.report(i, offset, "duplicate_declaration", "declaration name is duplicated: "+name, structuralWarning, false)
-		return false
+	previous, seen := c.Function.PrivateDeclarations[name]
+	duplicate := previous.Proven && info.Proven
+	if seen {
+		// Keep duplicate diagnostics independent of whether the type is still usable.
+		info = Declaration{Proven: previous.Proven || info.Proven}
 	}
 	if c.InContinuationProxy {
-		c.PendingDeclaration = name
+		c.PendingDeclaration = PendingDeclaration{Name: name, Info: info}
 	} else {
-		c.Function.PrivateDeclarations[name] = true
+		c.Function.PrivateDeclarations[name] = info
 	}
-	return true
+	if duplicate {
+		message := "declaration name is duplicated: " + name
+		if c.Kind == ERH {
+			message = "global " + message
+		}
+		c.report(i, offset, "duplicate_declaration", message, structuralWarning, false)
+	}
+	return !duplicate
 }
 
 func BytesHasAlias(head []byte) bool {

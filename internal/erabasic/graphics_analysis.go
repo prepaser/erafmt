@@ -124,7 +124,7 @@ func (p *SemanticContext) GraphicsNumericFieldCheck(field SyntaxSpan, allowUnit,
 			return check
 		}
 	}
-	if provenClosedOperandAdjacency(check.Tokens, p.Dialect) != nil || provenClosedOperandOperators(check.Tokens, p.Dialect) != nil || provenQualifiedBuiltinReference(check.Tokens, p.Dialect) != nil || adjacentExpressionOperands(check.Tokens, p.Dialect) != nil {
+	if provenClosedOperandAdjacency(check.Tokens, p.Dialect) != nil || provenClosedOperandOperators(check.Tokens, p.Dialect) != nil || provenBuiltinReferences(check.Tokens, p.Dialect) != nil || adjacentExpressionOperands(check.Tokens, p.Dialect) != nil {
 		return check
 	}
 	if (p.expressionParseEnabled() || validateConstant && allowUnit) && ConstantExpressionsValid(check.Tokens) != nil {

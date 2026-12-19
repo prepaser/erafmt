@@ -103,19 +103,7 @@ func continuationPrintVBoundaryFingerprint(rows []checkedLine, separator string,
 		tail = normalizeFullwidthPrintVTail(tail)
 	}
 	semantic := joinFingerprint(word, printVFingerprintDialect(tail, allowFullwidth, dialect))
-	out := []byte{'V'}
-	out = appendPreservedField(out, semantic)
-	state := continuationFormState{code: true}
-	for i, row := range rows {
-		var literals, code []byte
-		state = scanContinuationLiterals(row.body, allowFullwidth, state, &literals, &code)
-		out = appendPreservedField(out, literals)
-		out = appendPreservedField(out, code)
-		if i+1 < len(rows) {
-			state = scanContinuationLiterals([]byte(separator), allowFullwidth, state, nil, nil)
-		}
-	}
-	return out
+	return continuationLiteralRows(rows, separator, allowFullwidth, 'V', semantic)
 }
 
 func continuationGraphicsBoundaryFingerprint(rows []checkedLine, separator string, dialect format.Dialect, allowFullwidth bool) []byte {
@@ -129,8 +117,11 @@ func continuationGraphicsBoundaryFingerprint(rows []checkedLine, separator strin
 	if fingerprint, ok := continuationGraphicsVirtualSuffixFingerprint(logical, separator, dialect, allowFullwidth); ok {
 		semantic = fingerprint
 	}
-	out := []byte{'G'}
-	out = appendPreservedField(out, semantic)
+	return continuationLiteralRows(rows, separator, allowFullwidth, 'G', semantic)
+}
+
+func continuationLiteralRows(rows []checkedLine, separator string, allowFullwidth bool, kind byte, semantic []byte) []byte {
+	out := appendPreservedField([]byte{kind}, semantic)
 	state := continuationFormState{code: true}
 	for i, row := range rows {
 		var literals, code []byte

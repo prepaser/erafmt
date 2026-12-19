@@ -20,13 +20,16 @@ func continuationArgumentBoundaryFingerprint(rows []checkedLine, separator, kind
 	source := continuationLogicalSource(rows, separator)
 	head := trimGrammarSpace(source, fullwidth)
 	word, end := firstWord(head)
-	if end == 0 {
+	if end == 0 && kind != "numeric-assignment" {
 		return nil, false
 	}
 	command := strings.ToUpper(string(word))
 	start := len(source) - len(head) + end
 	literals := continuationArgumentLiterals{source: source, dialect: dialect, fullwidth: fullwidth}
 	switch {
+	case kind == "numeric-assignment":
+		index, operator := assignmentOperator(source)
+		literals.expression(index+operator, len(source), 0)
 	case kind == "expression" && isPlainCallCommand(command):
 		literals.call(start)
 	case kind == "input" && isInputExpressionCommand(command, dialect):

@@ -115,7 +115,7 @@ func continuationFingerprintForKind(src []byte, kind string, dialect format.Dial
 		return defineFingerprintWithFullwidth(src, allowFullwidth)
 	}
 	if kind == "assignment" {
-		if fingerprint, ok := assignmentPreservationFingerprint(src, allowFullwidth); ok {
+		if _, fingerprint := assignmentPreservationFingerprint(src, dialect, allowFullwidth, nil); fingerprint != nil {
 			return fingerprint
 		}
 	}
@@ -140,10 +140,10 @@ func continuationCommentFingerprint(body []byte) []byte {
 	return standaloneCommentFingerprint(head)
 }
 
-func continuationLogicalFingerprint(src []byte, dialect format.Dialect, allowFullwidth bool) (kind string, fingerprint []byte, exact bool) {
+func continuationLogicalFingerprint(src []byte, dialect format.Dialect, allowFullwidth bool, declarations *corpusDeclarations) (kind string, fingerprint []byte, exact bool) {
 	head := trimGrammarSpace(src, allowFullwidth)
-	markers, head := stripMarkers(head)
-	if len(markers) != 0 || bytes.Contains(src, []byte("[[")) || bytes.Contains(src, []byte(";!;")) || bytes.Contains(src, []byte(";#;")) {
+	markers, head := corpusStripMarkers(head, sourcePreservationOptions{dialect: dialect, allowFullwidthSpace: allowFullwidth})
+	if markers || bytes.Contains(src, []byte("[[")) || bytes.Contains(src, []byte(";!;")) || bytes.Contains(src, []byte(";#;")) {
 		return "protected", append([]byte(nil), src...), true
 	}
 	if len(head) == 0 {
@@ -189,8 +189,8 @@ func continuationLogicalFingerprint(src []byte, dialect format.Dialect, allowFul
 		}
 		return "declaration", tokenFingerprint(head), false
 	}
-	route := statementRouteForHead(head, dialect, allowFullwidth)
-	if route.kind == "unknown" || route.end == 0 && route.kind != "assignment" && route.kind != "increment" {
+	route := statementRouteForHead(head, dialect, allowFullwidth, declarations)
+	if route.kind == "unknown" || route.end == 0 && route.kind != "assignment" && route.kind != "numeric-assignment" && route.kind != "increment" {
 		return "unknown", append([]byte(nil), src...), true
 	}
 	if route.kind == "print" && isPrintVCommandDialect(route.upper, dialect) {

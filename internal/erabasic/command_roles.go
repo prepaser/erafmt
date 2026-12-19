@@ -134,7 +134,7 @@ func CommandMacroPossible(tokens []ExprToken) bool {
 
 func CommandMacroPossibleForDialect(tokens []ExprToken, dialect Dialect) bool {
 	for n, token := range tokens {
-		if token.Kind == ExprIdentifier && (!setterKnownNameForDialect(token.Text, dialect) || n+1 < len(tokens) && string(tokens[n+1].Text) == "(") {
+		if token.Kind == ExprIdentifier && (token.scoped || !setterKnownNameForDialect(token.Text, dialect) || n+1 < len(tokens) && string(tokens[n+1].Text) == "(") {
 			return true
 		}
 	}

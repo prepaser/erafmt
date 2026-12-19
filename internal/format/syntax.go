@@ -43,7 +43,7 @@ func (p *formatter) syntax(i int, head []byte, prefix int) int {
 		return -1
 	}
 	if command == "" {
-		if start, op, ok := p.assignmentBoundary(head); ok && p.assignmentLHS(head[:start]) {
+		if op, ok := p.SyntaxSession.Assignment(); ok {
 			return p.syntaxAssignment(i, head, base, op)
 		}
 		if p.syntaxIncrement(i, head, base) {
@@ -102,7 +102,7 @@ func (p *formatter) syntax(i int, head []byte, prefix int) int {
 			p.syntaxOpaque(i)
 			return -1
 		}
-		if start, op, ok := p.assignmentBoundary(head); ok && p.assignmentLHS(head[:start]) {
+		if op, ok := p.SyntaxSession.Assignment(); ok {
 			return p.syntaxAssignment(i, head, base, op)
 		}
 		if p.syntaxIncrement(i, head, base) {
@@ -399,18 +399,14 @@ func (p *formatter) syntaxReturnForm(i, start, end int) bool {
 }
 
 func (p *formatter) syntaxOrdinaryExpression(i, start, end int, caseMode bool) bool {
-	result := p.statementAnalysis().OrdinaryExpressionProof(start, end, caseMode)
-	if result.Err != nil {
-		p.expressionProblem(i, start, result.Err)
-		return false
-	}
-	if !result.Valid {
-		return false
-	}
-	return p.syntaxExpression(i, start, end, caseMode)
+	return p.checkedExpression(i, start, end, caseMode, erabasic.CheckShape)
 }
 
 func (p *formatter) syntaxExpression(i, start, end int, caseMode bool) bool {
+	return p.checkedExpression(i, start, end, caseMode, erabasic.CheckBoundaries)
+}
+
+func (p *formatter) checkedExpression(i, start, end int, caseMode bool, check erabasic.ExpressionCheck) bool {
 	if start > end || end > len(p.Src) {
 		return false
 	}
@@ -419,22 +415,17 @@ func (p *formatter) syntaxExpression(i, start, end int, caseMode bool) bool {
 	}
 	session, offset := p.expressionSessionFor(start, end)
 	defer p.addFormAdvisories(i, session, offset, offset+end-start, start)
-	excluded, err := erabasic.ExpressionExclusionWithSession(session, p.Src[start:end])
+	src := p.Src[start:end]
+	analysis, err := erabasic.AnalyzeExpressionWithSession(session, erabasic.ExpressionSourceOriginal, src, offset, caseMode, check)
 	if err != nil {
 		p.expressionProblem(i, start, err)
 		return false
 	}
-	if excluded {
+	if analysis.Unsupported {
 		p.syntaxOpaque(i)
 		return false
 	}
-	if tokens, err := session.LexRange(erabasic.ExpressionSourceOriginal, offset, offset+end-start, 0); err == nil {
-		if err := erabasic.ProvenKnownExpressionBoundaries(tokens, p.Dialect); err != nil {
-			p.expressionProblem(i, start, err)
-			return false
-		}
-	}
-	edits, err := expressionEditsWithSession(session, erabasic.ExpressionSourceOriginal, p.Src[start:end], offset, caseMode, p.rules, true)
+	edits, err := expressionEditsForAnalysis(session, erabasic.ExpressionSourceOriginal, src, offset, caseMode, p.rules, true, analysis)
 	if err != nil {
 		p.expressionProblem(i, start, err)
 		return false
@@ -641,44 +632,51 @@ func (p *formatter) syntaxCallDelimiter(i, targetEnd, open, close int) {
 func (p *formatter) syntaxAssignment(i int, head []byte, base int, op erabasic.AssignmentOp) int {
 	opStart := base + op.Start
 	opEnd := base + op.End
-	lhsStart := base
-	lhsStart = erabasic.TrimInputLeft(p.Src, lhsStart, opStart, p.AllowFullwidthSpace)
+	lhsStart := erabasic.TrimInputLeft(p.Src, base, opStart, p.AllowFullwidthSpace)
+	lhsEnd := erabasic.TrimInputRight(p.Src, lhsStart, opStart, p.AllowFullwidthSpace)
+	var numeric, readOnly bool
 	if p.expressionParseEnabled() {
-		if tokens, err := p.lexSyntaxRange(lhsStart, opStart); err == nil && erabasic.BuiltinVariableReadOnly(tokens, p.Dialect) {
-			p.syntaxProblem(i, lhsStart, "assignment destination is read-only")
-			p.syntaxOpaque(i)
-			return -1
+		if tokens, err := p.lexSyntaxRange(lhsStart, lhsEnd); err == nil {
+			numeric, readOnly = p.AssignmentDestination(tokens, p.Dialect, op.Plain && p.expressionRulesEnabled())
 		}
 	}
-	if p.rules[AssignmentLeftSpacing] {
-		left := opStart
-		left = erabasic.TrimInputRight(p.Src, lhsStart, left, p.AllowFullwidthSpace)
-		p.addEdit(i, left, opStart, []byte{' '}, AssignmentLeftSpacing)
-	}
-	if !p.syntaxExpression(i, lhsStart, opStart, false) {
+	if readOnly {
+		p.syntaxProblem(i, lhsStart, "assignment destination is read-only")
 		p.syntaxOpaque(i)
+		return -1
+	}
+	if p.rules[AssignmentLeftSpacing] {
+		p.addEdit(i, lhsEnd, opStart, []byte{' '}, AssignmentLeftSpacing)
+	}
+	if !p.syntaxExpression(i, lhsStart, lhsEnd, false) {
+		p.syntaxOpaque(i)
+		numeric = false
 	}
 	end := base + len(head)
-	comment := false
 	if !op.Plain {
-		end, comment = p.syntaxCommentEnd(p.Src, opEnd, end)
+		end, _ = p.syntaxCommentEnd(p.Src, opEnd, end)
 	}
-	rhsStart := opEnd
-	rhsStart = erabasic.TrimInputLeft(p.Src, rhsStart, end, p.AllowFullwidthSpace && !op.Plain)
+	rhsStart := erabasic.TrimInputLeft(p.Src, opEnd, end, p.AllowFullwidthSpace && !op.Plain)
 	if rhsStart < end && (op.Plain || p.Src[rhsStart] != ';') && p.rules[AssignmentRightSpacing] {
 		p.addEdit(i, opEnd, rhsStart, []byte{' '}, AssignmentRightSpacing)
 	}
 	if op.Plain {
-		return -1
+		if !numeric {
+			return -1
+		}
+		if bytes.ContainsAny(p.Src[rhsStart:end], ";\x00") {
+			end, _ = p.syntaxCommentEnd(p.Src, rhsStart, end)
+			if erabasic.CommandFieldHasMandatoryMarker(p.Src[rhsStart:end]) {
+				return -1
+			}
+		}
 	}
 	if rhsStart < end && !p.syntaxOrdinaryExpression(i, rhsStart, end, false) {
 		p.syntaxOpaque(i)
 		return -1
 	}
-	if comment {
-		end = erabasic.TrimInputRight(p.Src, rhsStart, end, p.AllowFullwidthSpace)
-		p.setCodeEnd(i, end)
-		return end
+	if op.Plain {
+		return -1
 	}
 	end = erabasic.TrimInputRight(p.Src, rhsStart, end, p.AllowFullwidthSpace)
 	p.setCodeEnd(i, end)

@@ -135,7 +135,7 @@ func corpusSAVEVARMalformedDeferredFallback(fields [][]byte, dialect format.Dial
 	for end < len(field) && corpusHalfSpace(field[end]) {
 		end++
 	}
-	return end < len(field) && field[end] == '(' && corpusSAVEVARFieldMayExpand(field, dialect)
+	return end < len(field) && field[end] == '(' && corpusFieldMayExpand(field, dialect)
 }
 
 func corpusSAVEVARTailMalformedDeferredFallback(tail []byte, dialect format.Dialect, allowFullwidth bool) bool {
@@ -183,7 +183,7 @@ func corpusSAVEVARDeferredShape(fields [][]byte, dialect format.Dialect) bool {
 	}
 	for _, field := range fields {
 		field = trimCorpusSpace(field)
-		if corpusSAVEVARFieldMayExpand(field, dialect) {
+		if corpusFieldMayExpand(field, dialect) {
 			return true
 		}
 		if value := corpusProvenValueType(field, dialect); value == corpusValueNumeric || value == corpusValueInvalid {
@@ -193,7 +193,7 @@ func corpusSAVEVARDeferredShape(fields [][]byte, dialect format.Dialect) bool {
 	return false
 }
 
-func corpusSAVEVARFieldMayExpand(src []byte, dialect format.Dialect) bool {
+func corpusFieldMayExpand(src []byte, dialect format.Dialect) bool {
 	if len(src) == 0 {
 		return false
 	}

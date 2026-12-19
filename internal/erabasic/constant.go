@@ -312,6 +312,9 @@ func builtinIncrementType(tokens []ExprToken, dialect Dialect) (KnownValueType, 
 		return KnownValueUnknown, false, false
 	}
 	operand = stripExpressionParens(operand)
+	if len(operand) > 1 && string(operand[0].Text) == "+" {
+		operand = stripExpressionParens(operand[1:])
+	}
 	if len(operand) == 1 && operand[0].Kind == ExprIdentifier {
 		if info, known := BuiltinVariableInfoByName(string(operand[0].Text), dialect); known {
 			if info.ReadOnly {
